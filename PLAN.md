@@ -4,7 +4,7 @@ Haptic is a menu bar app that turns events on the Mac into a tap you feel: on an
 
 Guiding rule: **keep it simple, like Apple would have.** It works with zero configuration, picks the device itself, and keeps the UI as small as a first-party utility pane. Advanced control lives in the CLI, URL scheme and Shortcuts, never in Settings.
 
-- Runs as a launchd agent the app registers itself (§1, Background agent): launchd starts it on the first request and after a crash, and the same process shows the menu bar item.
+- Runs as a launchd agent the app registers itself (§1, Background agent): launchd starts it at login and after a crash, the CLI starts it again after a Quit, and the same process shows the menu bar item.
 - macOS 26+ only, SwiftUI, Liquid Glass through system components only, no third-party packages. Not sandboxed (MultitouchSupport, IOKit, Logi Plugin Service paths, ~/.claude writes). Hardened runtime.
 - Team 82K3YC8HVF, bundle `dev.gustaf.Haptic`, CLI `dev.gustaf.Haptic.cli`. XcodeGen, `build.sh`, `notarize.sh`, rinse's `AppUpdater`, GitHub Releases + cask (rinse's pipeline, §11).
 - No App Group: nothing crosses a sandbox (the CLI talks over a socket, App Intents run in the app), so ad hoc local builds work fully, unlike rinse.
@@ -31,8 +31,8 @@ Triggers   ─┘
 | `MouseBackend` | Sends a Logitech waveform name over `bridge.sock` to the bridge plugin |
 | `TrackpadBackend` | Plays pulse sequences through the private `MTActuator` API (`CreateFromDeviceID`, `Open`, `Actuate`, `Close`, all exported here, verified) |
 | `DeviceMonitor` | Publishes mouse presence, trackpads and lid state from IOKit notifications |
-| `ControlServer` | Serves the CLI on `haptic.sock`, the listening socket launchd hands it |
-| `haptic` CLI | Parses arguments, sends one request (connecting starts the app through launchd), prints the answer |
+| `ControlServer` | Serves the CLI on `haptic.sock`, which the agent creates and listens on itself |
+| `haptic` CLI | Parses arguments, sends one request (starting the agent when nothing answers), prints the answer |
 | `HapticBridge` | A minimal C# Logi Actions plugin that raises one plugin event per waveform name it reads |
 | `HapticCore` (local Swift package) | Pure logic shared by app and CLI: vocabulary, wire protocol, router, limiter, ordered JSON + Claude hooks merge |
 
@@ -40,7 +40,7 @@ Triggers   ─┘
 
 | Socket | Server | Client | Why |
 |---|---|---|---|
-| `haptic.sock` | launchd creates and holds it (the agent's `Sockets` key); Haptic.app accepts on it | `haptic` CLI only | One owner for routing and rate limiting. The CLI never talks to the plugin |
+| `haptic.sock` | Haptic.app, the copy launchd started: removes a stale socket file, binds, listens | `haptic` CLI only | One owner for routing and rate limiting. The CLI never talks to the plugin |
 | `bridge.sock` | HapticBridge (inside Logi Plugin Service) | Haptic.app only, one persistent connection | Keeps the plugin a dumb server, as in the spike. The app reconnects with backoff (1 s to 30 s) and immediately when `com.logi.pluginservice` appears in `NSWorkspace.runningApplications` (KVO, verified in the header). Not `didLaunchApplicationNotification`: the service is `LSUIElement` (verified) and Apple's docs say those launches aren't posted |
 
 Any process running as the user can reach both sockets; that's the same trust boundary as the user's own shell, and the worst it can do is buzz. Only the copy launchd started serves `haptic.sock`; any other copy (Finder, Spotlight, `open`, a dev build beside the installed one) never binds it (see below).
@@ -51,16 +51,16 @@ Any process running as the user can reach both sockets; that's the same trust bo
 |---|---|---|
 | `Label` | `dev.gustaf.Haptic.agent` | |
 | `BundleProgram` | `Contents/MacOS/Haptic` | The app itself is the agent: one process serves the sockets and shows the `MenuBarExtra` |
-| `Sockets` | `Control`: `SockPathName` = the `haptic.sock` path, `SockPathMode` 384 (0600) | Socket activation: launchd listens from login on, and the first connection (CLI, Claude hook) starts Haptic, which takes the listener with `launch_activate_socket("Control")`. `SockPathName` must be absolute: launchd doesn't expand `~` (§14 Q1) |
-| `RunAtLoad` | false | launchd starts Haptic on the first request, not at login (§14 Q11) |
-| `KeepAlive` | `Crashed`: true | Restarted after a crash, never after Quit (exit 0) |
+| `RunAtLoad` | true | Haptic runs from login, so built-in triggers and the menu bar item are there without a first request. `register()` also starts it at once |
+| `KeepAlive` | `SuccessfulExit`: false | Restarted after a crash or a kill, never after Quit (exit 0) |
 | `LimitLoadToSessionType` | `Aqua` | It shows UI |
 
-- **Registration.** A copy that `launch_activate_socket` refuses with `ESRCH` (launched by Finder, Spotlight, `open`, LaunchServices) wasn't started by launchd. Any other error (`ENOENT`: launchd has no such socket, for example because it couldn't bind the path) is logged and the process exits without registering: registering from a launchd-spawned copy loops. It creates the support directory (0700, before registering: launchd binds the socket when the job loads), calls `register()` when the agent isn't `.enabled` or this build hasn't registered yet, connects to `haptic.sock` so launchd starts the agent (which applies the first-launch rule, §6), and exits. Registration makes macOS post its "Background Items Added" notification and lists Haptic under System Settings › General › Login Items & Extensions › Allow in the Background.
-- **Requires approval.** If the user turned Haptic off there, `status` is `.requiresApproval` and launchd won't start it: the launched copy opens `SMAppService.openSystemSettingsLoginItems()` and exits. Requests then fail like an unreachable app.
-- **After an update.** amped found that after an update `SMAppService` still reports `.enabled` but launchd refuses to spawn the new executable until the app registers again, and that `register()` alone resubmits the job (unregister then register left it unregistered); see `HelperClient.swift` in amped. So the launched copy stores the build it registered and calls `register()` again when `CFBundleVersion` differs. The updater's relaunch goes through LaunchServices and hits this path.
-- **Quit** is temporary: the process exits 0, launchd keeps the socket and the next request starts Haptic again. Pause Haptics (§6) is the off switch. Quit never deletes `haptic.sock`, which belongs to launchd.
-- **Tests and `swift run`** bypass launchd: with `HAPTIC_SUPPORT_DIR` set, `ControlServer` binds its own socket there.
+- **Registration.** launchd sets `XPC_SERVICE_NAME` to the label in the agent's environment; a copy without it (Finder, Spotlight, `open`, LaunchServices) never serves. It calls `register()` when the agent isn't `.enabled` or this build hasn't registered yet, starts the agent with `launchctl kickstart gui/<uid>/dev.gustaf.Haptic.agent` (a no-op when it already runs), and exits. Registration makes macOS post its "Background Items Added" notification and lists Haptic under System Settings › General › Login Items & Extensions › Allow in the Background.
+- **Serving.** The agent creates the support directory (0700), connects to `haptic.sock` first and exits 0 if something answers (a second copy), otherwise removes the stale file, binds and listens (0600). Exit 0 matters: any other code would make launchd respawn the duplicate every 10 s.
+- **Requires approval.** If the user turned Haptic off there, `status` is `.requiresApproval` and launchd won't start it: the launched copy opens `SMAppService.openSystemSettingsLoginItems()` and exits. Requests then fail like an unreachable app (but see §14 Q14).
+- **After an update.** amped found that after an update `SMAppService` still reports `.enabled` but launchd refuses to spawn the new executable until the app registers again, and that `register()` alone resubmits the job (unregister then register left it unregistered); see `HelperClient.swift` in amped. So the launched copy stores the build it registered and calls `register()` again when `CFBundleVersion` differs. The updater's relaunch goes through LaunchServices and hits this path. On macOS 27 that didn't hold for a changed plist: `register()` on an `.enabled` job kept the old definition (§14 Q13).
+- **Quit** is temporary: the process exits 0 and launchd leaves it down (measured, §14 Q11). The socket file stays behind; the next CLI call finds nothing listening and kickstarts the agent, which replaces the file. Pause Haptics (§6) is the off switch.
+- **Tests and `swift run`** bypass launchd: with `HAPTIC_SUPPORT_DIR` set, the app serves without registering and the CLI never starts the agent (the agent only serves the default directory).
 - One registration per user: a dev build that registers takes the label over from the installed copy until the installed copy registers again.
 
 **Backend protocol** (one Swift type per device family; a new source is one new type plus one column in the vocabulary table, §3):
@@ -236,17 +236,17 @@ Test plays `click` on that device even when paused or not the current target.
 
 Cut on purpose: default device, per-trigger waveform, intensity, rate limit, socket paths, a "show menu bar icon" switch (the icon is the only always-visible state), an About tab.
 
-There is no Open at login setting. The agent (§1) replaces it: launchd starts Haptic on the first request, and after a Quit or a crash the next request starts it again. Haptic's only background entry is under Login Items & Extensions › Allow in the Background.
+There is no Open at login setting. The agent (§1) replaces it: launchd starts Haptic at login and after a crash, and after a Quit the next CLI call or app launch starts it again. Haptic's only background entry is under Login Items & Extensions › Allow in the Background.
 
 ### Launch and quit
 
 | Case | Behaviour |
 |---|---|
-| User launches the app, agent not running | The launched copy registers if needed, wakes the agent through `haptic.sock` with a request that says a user launched it, and exits (§1). The agent opens Settings on the first such request, then records it; later ones show nothing |
+| User launches the app, agent not running | The launched copy registers if needed, starts the agent with `launchctl kickstart` and exits (§1). Layer 3 adds a request that says a user launched it: the agent opens Settings on the first such request, then records it; later ones show nothing |
 | User launches the app, agent running | LaunchServices reopens the running agent (unverified that it treats a launchd-spawned process as the running instance, §14): open Settings |
-| CLI or Claude hook | Connecting to `haptic.sock` starts the agent if needed. Never opens Settings and doesn't count as the first launch |
+| CLI or Claude hook | When `haptic.sock` doesn't answer, the CLI runs `launchctl kickstart`, or opens its own app bundle (`open -g`) when the agent isn't registered, which registers it. Never opens Settings (except §14 Q14) and doesn't count as the first launch |
 | URL or Intent | Delivered to the running agent; when none runs, see §14 |
-| Quit | Stops triggers and closes `bridge.sock`; launchd keeps `haptic.sock`. The next CLI call, URL, Shortcut or Claude hook starts Haptic again; Pause is the way to stay silent |
+| Quit | Stops triggers and closes `bridge.sock`; the agent exits 0 and stays down. The next CLI call or Claude hook starts it again (URL and Intent: §14 Q9); Pause is the way to stay silent |
 
 ## 7. CLI
 
@@ -259,7 +259,7 @@ haptic status [--json]           version, paused, current target, bridge state, 
 ```
 
 - No device means automatic (§2). There is no `auto` value to type.
-- The CLI only connects: launchd starts Haptic on the connection and the CLI waits up to 5 s for the answer. It never launches the app itself. Agent not registered, needing approval, or the socket missing: "Haptic isn't running. Open Haptic once to set it up." and exit 1.
+- When nothing answers on `haptic.sock`, the CLI starts the agent (`launchctl kickstart gui/<uid>/dev.gustaf.Haptic.agent`, or `open -g` on the app bundle it lives in when the agent isn't registered), waits up to 5 s for the socket and retries once. Still nothing (approval needed, a CLI outside an app bundle): "Haptic isn't running. Open Haptic once to set it up." and exit 1.
 - `HAPTIC_SUPPORT_DIR` (tests) points the CLI at another `haptic.sock`.
 - Trigger toggles have no CLI: they are Settings toggles.
 - Exit codes: 0 accepted or paused (paused prints a note to stderr), 1 no device or app unreachable (message on stderr), 64 usage error or unknown name (checked in the CLI against HapticCore).
@@ -379,7 +379,7 @@ Each layer works end to end before the next starts. Tests sit where modules meet
 | Layer | Builds | Done when |
 |---|---|---|
 | 0. Measure (spike) | Nothing new. `rate.sh` at 50, 100, 150, 250 ms per waveform; each waveform's felt length; whether raises queue or drop; whether a raise reaches a sleeping mouse (Bluetooth and Bolt) and whether a sleeping Bluetooth mouse stays in the IORegistry; whether Options+ lists the events or can disable them; why the log says "30 events added" for 15; service restart behaviour; `logiplugintool devmode` state | Numbers recorded in `docs/flow.md` §2 and §3; spike link removed |
-| 1. CLI → app → mouse | First: prove socket activation for the `SMAppService` agent with `BundleProgram`. Then `HapticCore` (vocabulary, wire protocol), `HapticBridge` + `Bridge/build.sh`, app with `MenuBarExtra` running as the agent, `ControlServer`, `MouseBackend`, `Player` (mouse only), CLI `play`, `list` and `status`, bridge installed by hand via `.link` | `haptic play attention` buzzes the MX Master 4 from a cold start (launchd starts the app on the CLI's connection) |
+| 1. CLI → app → mouse | First: prove socket activation for the `SMAppService` agent with `BundleProgram` (proved, then dropped: §14 Q1). Then `HapticCore` (vocabulary, wire protocol), `HapticBridge` + `Bridge/build.sh`, app with `MenuBarExtra` running as the agent, `ControlServer`, `MouseBackend`, `Player` (mouse only), CLI `play`, `list` and `status`, bridge installed by hand via `.link` | `haptic play attention` buzzes the MX Master 4 from a cold start (the CLI starts the agent) |
 | 2. Trackpad and routing | `TrackpadBackend` (MTActuator), `DeviceMonitor` (HID, multitouch, clamshell), automatic routing and limiter. Feel pass over IDs 1 to 16 and the §3 sequences | Lid closed: plays on mouse; receiver unplugged + lid open: trackpad; `--device` overrides; table rewritten from the feel pass |
 | 3. Bridge lifecycle and Settings | Connect / reload / version check, the §5 state table, Settings window, menu, Test buttons, agent approval state, `-settingsSnapshot` render hook (tape's pattern) | Every §5 state reproduced and rendered; dangling-link behaviour known |
 | 4. Integrations | URL scheme, App Intents, Claude hooks installer and sheet, built-in triggers, Calendar permission flow | Each surface plays through the same `Player` path; first-launch rule holds for URL and Intent launches |
@@ -403,7 +403,7 @@ Each is one new `HapticBackend` type plus one column in §3; none is v1.
 
 ## 14. Open questions and risks
 
-1. **`haptic.sock` path.** Socket activation is verified (layer 1 probe, Developer ID build in `dist/`, macOS 27): `register()` returned `.enabled`; after SIGTERM the job sat `not running` until `nc -U haptic.sock` spawned a new pid with ppid 1 (`runs` 1 → 2), which got the listener from `launch_activate_socket` (0, one fd); SIGSEGV respawned it (`runs` 3) and SIGTERM didn't. But `SockPathName` is not expanded: `~/Library/Application Support/Haptic/haptic.sock` left `launchctl print` showing the literal path, no socket file, `launch_activate_socket` → `ENOENT`, and launchd respawning the job every 10 s. Layer 1 therefore ships `/Users/gustaf/Library/Application Support/Haptic/haptic.sock` literally, which works only for this user on this Mac. Unverified, unchosen candidates: `SecureSocketWithKey` (launchd picks a path and exports it as an environment variable to later jobs in the session, as with `SSH_AUTH_SOCK`), a user-independent path, a plist written to `~/Library/LaunchAgents` instead of `SMAppService`. A LaunchServices launch (`open -g dist/Haptic.app`) with the agent stopped gets `ESRCH`, so it registers if needed and wakes the agent: launchd logged `application.dev.gustaf.Haptic.…` spawned, then `dev.gustaf.Haptic.agent` "because ipc (socket)", and the first copy exited. Decide before layer 5.
+1. **`haptic.sock` path (resolved: socket activation dropped).** Socket activation worked (layer 1 probe: `launch_activate_socket` handed over the listener, SIGSEGV respawned, SIGTERM didn't), but launchd doesn't expand `~` in `SockPathName`, so the plist had to carry `/Users/gustaf/...` literally; and triggers waited for a first request after login. The respawn throttle remains (Q11). The agent now runs at load and binds `haptic.sock` itself (§1).
 2. **Mouse timing unmeasured.** Minimum gap, per-waveform length, and whether `RaiseEvent` queues or drops (layer 0).
 3. **`.link` longevity.** Documented for development only; a Logi Plugin Service update could stop honouring it. Dangling-link behaviour after the app is trashed is unknown. Fallback: option B.
 4. **Bridge build in CI.** rinse's workflows run on the `xcode-27` runner label, and whether that runner can start Apple `container` (it needs virtualization) is unknown. Recommendation, which works either way: commit `Bridge/dist/` (a few files, tens of KB) built locally, and have an `ubuntu-latest` job rebuild it in the same `dotnet/sdk:10.0` image and fail if it differs. Alternative: that job uploads an artifact the release consumes, which needs a change to the shared `macos-release` workflow.
@@ -413,5 +413,7 @@ Each is one new `HapticBackend` type plus one column in §3; none is v1.
 8. **Claude double fire.** Whether a permission prompt fires both `PermissionRequest` and `Notification` `permission_prompt`; the mapping uses only Notification. Also whether `claude -p` runs should buzz on Stop (they will).
 9. **LaunchServices and the agent.** Whether LaunchServices treats the launchd-spawned process as the running Haptic, so a Finder launch, a `haptic://` URL or an App Intent goes to it instead of starting a second copy. When no agent runs, a URL or Intent starts a copy launchd didn't spawn; how that copy hands the request to the agent (forward over `haptic.sock`, then exit) is undecided (layer 4).
 10. **Menu bar symbol**, to pick from a rendered sheet (hue is decided: graphite, §11).
-11. **Respawn throttle.** launchd spawns a job at most once per 10 s (`minimum runtime = 10` in `launchctl print`). A request that arrives within 10 s of a start that has since ended (Quit right after launch, a crash loop) waits out the rest of that window, past the CLI's 5 s timeout: seen in the probe as "Haptic isn't running" after 5 s with the job in `spawn scheduled`. `ThrottleInterval` can lower it; untested.
-12. **Running from login.** With `RunAtLoad` false, built-in triggers (§10) and the menu bar item stay absent after login until the first request. The probe's job also spawned once right at registration although `RunAtLoad` was false (launchd logged "spawned … because setup unix domain socket"); whether that repeats at login is unverified. Setting `RunAtLoad` true would make the agent a true replacement for Open at login.
+11. **Respawn throttle (measured, Developer ID build, macOS 27).** launchd won't spawn a job sooner than 10 s after its previous spawn (`minimum runtime = 10`), and `launchctl kickstart` doesn't bypass it. After a clean exit 0 within 10 s of the spawn, kickstart returned 0 and the socket answered 8.1 s later, 10 s after that spawn; `haptic status` took 8.1 s end to end and succeeded. Kickstart 11 s after such an exit: socket live in 0.10 s. So a Quit after more than 10 s of running restarts at once, and only a Quit within 10 s of a start waits out the rest. Exited with 0, the job stayed down for 15 s (`SuccessfulExit` false); SIGKILL respawned it at once. `ThrottleInterval` could shorten the window; untested.
+12. **Running from login (decided: `RunAtLoad` true).** `register()` starts the agent at once (launchd logged "Submit job succeeded", the agent served 30 ms later). Starting at login is expected from the key but unverified until the next login.
+13. **`register()` after a plist change.** Rebuilding with `CFBundleVersion` 2 and a plist without `Sockets`, the launched copy called `register()` (no error) but `launchctl print` kept `parent bundle version = 1` and the old `Sockets` entry; launchd's own socket then answered the new agent's live-socket probe, so it exited 0 every 10 s. `launchctl bootout gui/<uid>/dev.gustaf.Haptic.agent` followed by `register()` submitted the new job. amped's "register() alone resubmits" may only cover a changed executable; an update that changes the plist needs a fix (unregister/register, or bootout) before layer 5.
+14. **Hooks while approval is needed.** With the agent turned off in Login Items, kickstart presumably fails, so every `--quiet` hook call opens the app bundle and that copy opens System Settings. Untested (it needs the toggle); likely fix: the CLI-opened copy skips System Settings.

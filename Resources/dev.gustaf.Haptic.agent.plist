@@ -8,22 +8,12 @@
 	<string>Contents/MacOS/Haptic</string>
 	<key>AssociatedBundleIdentifiers</key>
 	<string>dev.gustaf.Haptic</string>
-	<key>Sockets</key>
-	<dict>
-		<key>Control</key>
-		<dict>
-			<key>SockPathName</key>
-			<string>/Users/gustaf/Library/Application Support/Haptic/haptic.sock</string>
-			<key>SockPathMode</key>
-			<integer>384</integer>
-		</dict>
-	</dict>
 	<key>RunAtLoad</key>
-	<false/>
+	<true/>
 	<key>KeepAlive</key>
 	<dict>
-		<key>Crashed</key>
-		<true/>
+		<key>SuccessfulExit</key>
+		<false/>
 	</dict>
 	<key>LimitLoadToSessionType</key>
 	<string>Aqua</string>

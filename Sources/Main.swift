@@ -16,30 +16,26 @@ enum Main {
     static func main() {
         signal(SIGPIPE, SIG_IGN)
 
-        if ProcessInfo.processInfo.environment["HAPTIC_SUPPORT_DIR"] != nil {
-            do {
-                serve(listener: try listenUnixSocket(path: controlSocketPath))
-            } catch {
-                log.error("listen on \(controlSocketPath, privacy: .public): errno \(error.code)")
-            }
-            return
-        }
-
-        let fds = UnsafeMutablePointer<UnsafeMutablePointer<Int32>>.allocate(capacity: 1)
-        defer { fds.deallocate() }
-        var count = 0
-        let result = launch_activate_socket("Control", fds, &count)
-        if result == ESRCH {
+        let environment = ProcessInfo.processInfo.environment
+        guard environment["XPC_SERVICE_NAME"] == agentLabel || environment["HAPTIC_SUPPORT_DIR"] != nil else {
             handOffToAgent()
             return
         }
-        guard result == 0, count > 0 else {
-            log.error("launch_activate_socket: \(result)")
+
+        if let live = try? connectUnixSocket(path: controlSocketPath, timeout: 1) {
+            close(live)
+            log.info("another copy already serves \(controlSocketPath, privacy: .public)")
             return
         }
 
-        let listener = fds.pointee[0]
-        free(fds.pointee)
+        let listener: Int32
+        do {
+            try FileManager.default.createDirectory(atPath: supportDirectory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            listener = try listenUnixSocket(path: controlSocketPath)
+        } catch {
+            log.error("listen on \(controlSocketPath, privacy: .public): \(error, privacy: .public)")
+            return
+        }
         serve(listener: listener)
     }
 
@@ -54,10 +50,8 @@ enum Main {
             return
         }
 
-        do {
-            _ = try sendControlRequest(Request(cmd: .status))
-        } catch {
-            log.error("agent didn't answer: \(error, privacy: .public)")
+        if !runTool("/bin/launchctl", ["kickstart", agentService]) {
+            log.error("launchctl kickstart \(agentService, privacy: .public) failed")
         }
     }
 

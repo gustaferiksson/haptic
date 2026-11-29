@@ -16,6 +16,27 @@ func finish(_ code: Int32, _ message: String) -> Never {
 
 let unreachable = "Haptic isn't running. Open Haptic once to set it up."
 
+func send(_ request: Request) -> Response? {
+    if let response = try? sendControlRequest(request) { return response }
+    guard ProcessInfo.processInfo.environment["HAPTIC_SUPPORT_DIR"] == nil else { return nil }
+    guard runTool("/bin/launchctl", ["kickstart", agentService]) || openAppBundle() else { return nil }
+
+    for _ in 0..<100 {
+        if let fd = try? connectUnixSocket(path: controlSocketPath, timeout: 1) {
+            close(fd)
+            break
+        }
+        usleep(50_000)
+    }
+    return try? sendControlRequest(request)
+}
+
+func openAppBundle() -> Bool {
+    guard let app = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(),
+          app.pathExtension == "app" else { return false }
+    return runTool("/usr/bin/open", ["-g", app.path])
+}
+
 func play(_ options: [String]) -> Never {
     guard let name = options.first else { finish(64, usage) }
     guard let haptic = Haptic(rawValue: name) else { finish(64, "haptic: unknown haptic '\(name)'. Run 'haptic list' for the names.") }
@@ -25,7 +46,7 @@ func play(_ options: [String]) -> Never {
     let device = flags.last.flatMap(DeviceKind.init(rawValue:))
     guard flags.isEmpty || device != nil else { finish(64, "haptic: unknown device '\(flags[1])'. Use mouse or trackpad.") }
 
-    guard let response = try? sendControlRequest(Request(cmd: .play, haptic: haptic, device: device)) else { finish(1, unreachable) }
+    guard let response = send(Request(cmd: .play, haptic: haptic, device: device)) else { finish(1, unreachable) }
     if response.ok { exit(0) }
     if response.error == .paused { finish(0, "Haptic is paused.") }
     finish(1, response.message ?? "Haptic couldn't play that.")
@@ -44,7 +65,7 @@ if command == "list" {
 }
 
 if command == "status" {
-    guard let response = try? sendControlRequest(Request(cmd: .status)) else { finish(1, unreachable) }
+    guard let response = send(Request(cmd: .status)) else { finish(1, unreachable) }
     guard let status = response.status else { finish(1, "Haptic didn't report a status.") }
     if !options.contains("--json") {
         print("Haptic \(status.version)\(status.paused ? " (paused)" : "")")
