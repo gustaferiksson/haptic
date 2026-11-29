@@ -240,7 +240,7 @@ Test plays `click` on that device even when paused or not the current target.
 
 **Claude Code**: one row, "Feel it when Claude Code needs you or finishes." with Set Up… / Remove… and a state: Not set up, Set up, Needs update (Haptic's handlers in the file differ from what this version would write: app moved or command shape changed). The button opens the diff sheet (§8). Hidden entirely when `~/.claude` doesn't exist.
 
-**General**: a "Haptic needs to run in the background." row with Open System Settings… (`SMAppService.openSystemSettingsLoginItems()`), shown only while the agent is `.requiresApproval`, Updates (rinse's section), and a footer line with version and the CLI path (`/Applications/Haptic.app/Contents/Helpers/haptic`, Copy).
+**General**: a "Haptic needs to run in the background." row with Open System Settings… (`SMAppService.openSystemSettingsLoginItems()`), shown only while the agent is `.requiresApproval`, Updates (rinse's section), a "Command-line tool" row and a footer line with the version. The row shows Installed with the path when `/opt/homebrew/bin/haptic` or `/usr/local/bin/haptic` resolves to this bundle's `Contents/Helpers/haptic`; otherwise Install… links `/usr/local/bin/haptic` to it (§7). Something else already at `/usr/local/bin/haptic` gets a Replace confirmation first; an error shows in the row's subtitle, a cancelled password prompt changes nothing.
 
 Cut on purpose: default device, per-trigger waveform, intensity, rate limit, socket paths, a "show menu bar icon" switch (the icon is the only always-visible state), an About tab.
 
@@ -258,7 +258,7 @@ There is no Open at login setting. The agent (§1) replaces it: launchd starts H
 
 ## 7. CLI
 
-Installed by the cask as `binary "#{appdir}/Haptic.app/Contents/Helpers/haptic"`. It lives in `Contents/Helpers`, not `Contents/MacOS`: on a case-insensitive volume `haptic` would collide with the app's `Haptic` executable.
+Installed by the cask as `binary "#{appdir}/Haptic.app/Contents/Helpers/haptic"`. Without the cask, Settings › Install… runs `mkdir -p /usr/local/bin && ln -sfn <bundle>/Contents/Helpers/haptic /usr/local/bin/haptic` through `NSAppleScript` `do shell script`, adding `with administrator privileges` (the standard password prompt) only when `/usr/local/bin` is missing or not writable. The CLI resolves its own symlink to find the bundle (`--start-agent`). It lives in `Contents/Helpers`, not `Contents/MacOS`: on a case-insensitive volume `haptic` would collide with the app's `Haptic` executable.
 
 ```
 haptic play <name> [--device mouse|trackpad] [--quiet]
@@ -362,7 +362,7 @@ haptic/
 - `Resources/dev.gustaf.Haptic.agent.plist` reaches `Contents/Library/LaunchAgents/` through an XcodeGen copy-files phase (`destination: wrapper`). Not a post-build script like amped's: on an incremental build the script copied a changed plist after signing, and `register()` failed with code signing error -67054.
 - A post-build script copies `Bridge/dist/` (the plugin's `bin/`, `metadata/`, `events/`) into `Contents/Resources/HapticBridge/`. Xcode never runs `container`. DLLs aren't Mach-O, so notarization ignores them; codesign seals them as resources.
 - `MultitouchSupport` is loaded with `dlopen` + `dlsym` (Apple-signed system library, allowed under hardened runtime), so a missing symbol makes trackpads unavailable instead of crashing at launch.
-- Release: rinse's `release.yml` calling `gustaferiksson/macos-release` (pinned SHA), `name: Haptic`, cask `haptic` with the `binary` stanza and `uninstall delete:` for `~/Library/Application Support/Logi/LogiPluginService/Plugins/HapticBridge.link`, `zap` for `~/Library/Application Support/Haptic` and preferences.
+- Release: rinse's `release.yml` calling `gustaferiksson/macos-release` (pinned SHA), `name: Haptic`, cask `haptic` with the `binary` stanza (its `/opt/homebrew/bin/haptic` symlink makes the Settings row show Installed, no Install… needed) and `uninstall delete:` for `~/Library/Application Support/Logi/LogiPluginService/Plugins/HapticBridge.link`, `zap` for `~/Library/Application Support/Haptic` and preferences.
 - Icon: an `.icon` like rinse, in graphite (decided; clear of the hues the other apps own).
 
 **`Bridge/build.sh`:**

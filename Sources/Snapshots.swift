@@ -17,6 +17,7 @@ enum Snapshots {
         var trackpad = DeviceStatus(kind: .trackpad, available: false, detail: "The built-in trackpad is unavailable while the lid is closed.")
         var needsApproval = false
         var paused = false
+        var commandLineTool = CommandLineToolState.notInstalled
         var highlighted: NSUserInterfaceItemIdentifier?
     }
 
@@ -36,6 +37,8 @@ enum Snapshots {
             Scenario(name: "ready"),
             Scenario(name: "ready-no-trackpad", trackpad: DeviceStatus(kind: .trackpad, available: false, detail: "No Force Touch trackpad.")),
             Scenario(name: "needs-approval", needsApproval: true),
+            Scenario(name: "cli-installed", commandLineTool: .installed(path: "/opt/homebrew/bin/haptic")),
+            Scenario(name: "cli-occupied", commandLineTool: .occupied),
         ]
         for scenario in settings {
             let (haptics, bridge) = models(for: scenario)
@@ -84,6 +87,7 @@ enum Snapshots {
         haptics.paused = scenario.paused
         haptics.mouseConnected = scenario.mouseConnected
         haptics.needsApproval = scenario.needsApproval
+        haptics.commandLineTool = scenario.commandLineTool
         let mouse = DeviceStatus(kind: .mouse, available: scenario.target == .mouse, detail: "MX Master 4 via HapticBridge 0.1.0")
         haptics.status = Status(version: "0.1", paused: scenario.paused, target: scenario.target, devices: [mouse, scenario.trackpad])
         let bridge = Bridge(mouse: MouseBackend(socketPath: "/dev/null"))

@@ -8,6 +8,7 @@ final class Haptics {
     var status: Status?
     var mouseConnected = false
     var needsApproval = false
+    var commandLineTool = CommandLineToolState.notInstalled
 
     var deviceName: String {
         guard let target = status?.target else { return "No haptic device" }
@@ -26,6 +27,7 @@ final class Haptics {
         status = await player.status().status
         mouseConnected = monitor.devices.mouseConnected
         needsApproval = agent.status == .requiresApproval
+        commandLineTool = commandLineToolState()
     }
 
     func togglePaused() {

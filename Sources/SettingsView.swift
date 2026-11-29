@@ -9,7 +9,6 @@ struct SettingsView: View {
 
     var body: some View {
         let trackpad = haptics.status?.devices.first { $0.kind == .trackpad }
-        let cliPath = Bundle.main.bundleURL.appending(path: "Contents/Helpers/haptic").path
 
         Form {
             Section {
@@ -49,16 +48,7 @@ struct SettingsView: View {
                         Text("Allow Haptic in Login Items & Extensions.")
                     }
                 }
-                LabeledContent {
-                    Button("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(cliPath, forType: .string)
-                    }
-                } label: {
-                    Text("Command-line tool")
-                    Text(cliPath)
-                        .textSelection(.enabled)
-                }
+                CommandLineToolRow(haptics: haptics)
             } footer: {
                 Text("Haptic \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
             }
@@ -121,5 +111,45 @@ struct SettingsView: View {
         } else if haptics.mouseConnected {
             Button("Test") { Task { _ = await player.playIgnoringPause(.click, on: .mouse) } }
         }
+    }
+}
+
+private struct CommandLineToolRow: View {
+    let haptics: Haptics
+    @State private var failure: String?
+    @State private var confirmingReplace = false
+
+    var body: some View {
+        LabeledContent {
+            if case .installed = haptics.commandLineTool {
+                Text("Installed")
+            } else {
+                Button("Install…") {
+                    guard haptics.commandLineTool != .occupied else { return confirmingReplace = true }
+                    install()
+                }
+            }
+        } label: {
+            Text("Command-line tool")
+            Text(subtitle)
+        }
+        .alert("Replace the haptic command?", isPresented: $confirmingReplace) {
+            Button("Replace") { install() }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("\(commandLineToolLink) is a different haptic. Haptic replaces it with a link to its own.")
+        }
+    }
+
+    private var subtitle: String {
+        if let failure { return "Couldn’t install: \(failure)" }
+        if case .installed(let path) = haptics.commandLineTool { return path }
+        if haptics.commandLineTool == .occupied { return "A different haptic is at \(commandLineToolLink)." }
+        return "Run haptic in Terminal and scripts."
+    }
+
+    private func install() {
+        failure = installCommandLineTool()
+        haptics.commandLineTool = commandLineToolState()
     }
 }

@@ -20,7 +20,8 @@ fi
 
 MARKETING_VERSION="${MARKETING_VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)-local}"
 SIGN_ARGS+=( "MARKETING_VERSION=${MARKETING_VERSION}" )
-[[ -n "${CURRENT_PROJECT_VERSION:-}" ]] && SIGN_ARGS+=( "CURRENT_PROJECT_VERSION=${CURRENT_PROJECT_VERSION}" )
+CURRENT_PROJECT_VERSION="${CURRENT_PROJECT_VERSION:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
+SIGN_ARGS+=( "CURRENT_PROJECT_VERSION=${CURRENT_PROJECT_VERSION}" )
 
 xcodegen generate
 xcodebuild \
