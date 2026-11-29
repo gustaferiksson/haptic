@@ -19,7 +19,11 @@ let unreachable = "Haptic isn't running. Open Haptic once to set it up."
 func send(_ request: Request) -> Response? {
     if let response = try? sendControlRequest(request) { return response }
     guard ProcessInfo.processInfo.environment["HAPTIC_SUPPORT_DIR"] == nil else { return nil }
-    guard runTool("/bin/launchctl", ["kickstart", agentService]) || openAppBundle() else { return nil }
+    if !runTool("/bin/launchctl", ["kickstart", "gui/\(getuid())/\(agentLabel)"]) {
+        guard let app = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(),
+              app.pathExtension == "app",
+              runTool("/usr/bin/open", ["-g", app.path]) else { return nil }
+    }
 
     for _ in 0..<100 {
         if let fd = try? connectUnixSocket(path: controlSocketPath, timeout: 1) {
@@ -29,12 +33,6 @@ func send(_ request: Request) -> Response? {
         usleep(50_000)
     }
     return try? sendControlRequest(request)
-}
-
-func openAppBundle() -> Bool {
-    guard let app = Bundle.main.executableURL?.resolvingSymlinksInPath().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent(),
-          app.pathExtension == "app" else { return false }
-    return runTool("/usr/bin/open", ["-g", app.path])
 }
 
 func play(_ options: [String]) -> Never {

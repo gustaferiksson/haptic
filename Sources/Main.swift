@@ -54,8 +54,8 @@ enum Main {
             return
         }
 
-        if !runTool("/bin/launchctl", ["kickstart", agentService]) {
-            log.error("launchctl kickstart \(agentService, privacy: .public) failed")
+        if !runTool("/bin/launchctl", ["kickstart", "gui/\(getuid())/\(agentLabel)"]) {
+            log.error("launchctl kickstart \(agentLabel, privacy: .public) failed")
         }
     }
 

@@ -9,5 +9,3 @@ public var controlSocketPath: String { supportDirectory + "/haptic.sock" }
 public var bridgeSocketPath: String { supportDirectory + "/bridge.sock" }
 
 public let agentLabel = "dev.gustaf.Haptic.agent"
-
-public var agentService: String { "gui/\(getuid())/\(agentLabel)" }
