@@ -35,6 +35,8 @@
 	<string>26.0</string>
 	<key>LSUIElement</key>
 	<true/>
+	<key>NSCalendarsFullAccessUsageDescription</key>
+	<string>Haptic plays a haptic when a calendar event starts.</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>Haptic</string>
 </dict>

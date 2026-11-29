@@ -1,16 +1,28 @@
 import AppKit
+import EventKit
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let bridge = Bridge(mouse: mouse)
     let haptics = Haptics()
     private lazy var statusMenu = StatusMenu(haptics: haptics, bridge: bridge)
-    private var spaces: SpaceTrigger?
+    private var triggers: [AnyObject] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        spaces = SpaceTrigger(center: NSWorkspace.shared.notificationCenter, player: player) {
-            UserDefaults.standard.object(forKey: "switchingSpaces") as? Bool ?? true
-        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        let output = TriggerOutput(center: workspace, player: player) { $0.isOn }
+        triggers = [
+            SpaceTrigger(center: workspace, player: player) { Trigger.switchingSpaces.isOn },
+            DisplayTrigger(changes: watchDisplays(), externals: onlineExternalDisplays(), output: output),
+            DiskTrigger(center: workspace, output: output),
+            CalendarTrigger(nextStart: nextEventStart, replanOn: [
+                (.default, .EKEventStoreChanged),
+                (.default, .NSCalendarDayChanged),
+                (.default, UserDefaults.didChangeNotification),
+                (workspace, NSWorkspace.didWakeNotification),
+            ], output: output),
+        ]
+        if hasBattery { triggers.append(PowerTrigger(states: watchPower(), initial: powerState(), output: output)) }
         statusMenu.install()
         Task { await haptics.start() }
         Task { [haptics] in await bridge.watch { await haptics.refresh() } }

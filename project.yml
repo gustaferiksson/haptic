@@ -59,9 +59,14 @@ targets:
         LSMinimumSystemVersion: "26.0"
         LSUIElement: true
         NSHumanReadableCopyright: "Haptic"
+        NSCalendarsFullAccessUsageDescription: "Haptic plays a haptic when a calendar event starts."
         CFBundleURLTypes:
           - CFBundleURLName: dev.gustaf.Haptic
             CFBundleURLSchemes: [haptic]
+    entitlements:
+      path: Resources/Haptic.entitlements
+      properties:
+        com.apple.security.personal-information.calendars: true
     scheme:
       testTargets:
         - HapticTests
@@ -91,6 +96,11 @@ targets:
       - path: Sources/ControlServer.swift
       - path: Sources/MouseBackend.swift
       - path: Sources/SpaceTrigger.swift
+      - path: Sources/Trigger.swift
+      - path: Sources/DisplayTrigger.swift
+      - path: Sources/PowerTrigger.swift
+      - path: Sources/CalendarTrigger.swift
+      - path: Sources/DiskTrigger.swift
     dependencies:
       - package: HapticCore
       - target: HapticCLI
