@@ -15,7 +15,7 @@ enum Trigger: String, CaseIterable {
         }
     }
 
-    var isOnByDefault: Bool { self != .calendar }
+    var isOnByDefault: Bool { self != .calendar && self != .disks }
 
     var needsBattery: Bool { self == .charger || self == .lowBattery }
 

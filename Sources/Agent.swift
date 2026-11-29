@@ -39,7 +39,6 @@ func startAgent(launchedBy launcher: Launcher) async -> Int32 {
     return 0
 }
 
-// A copy LaunchServices started for a URL or an intent forwards it through the CLI and stays quiet; a user's launch opens Settings in the agent.
 @MainActor
 final class LaunchDelegate: NSObject, NSApplicationDelegate {
     private var openedURL = false

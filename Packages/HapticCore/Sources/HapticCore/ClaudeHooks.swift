@@ -133,11 +133,11 @@ public struct ClaudeSettingsChange: Equatable, Sendable {
         guard current == original else { return .changed(try ClaudeSettingsChange(action, file: file)) }
         guard updated != original else { return .written }
 
-        let temporary = file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).haptic-\(UUID().uuidString)")
-        try updated.write(to: temporary)
         if let original {
             try original.write(to: backup)
         }
+        let temporary = file.deletingLastPathComponent().appending(path: ".\(file.lastPathComponent).haptic-\(UUID().uuidString)")
+        try updated.write(to: temporary)
         if let mode = try? FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] {
             try FileManager.default.setAttributes([.posixPermissions: mode], ofItemAtPath: temporary.path)
         }

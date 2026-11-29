@@ -101,7 +101,7 @@ struct ClaudeHooksSheet: View {
                 ? "\(path) changed while you were reviewing. Check the new changes."
                 : "Haptic will make these changes to \(path) and keep the current file as \(change.backup.lastPathComponent).")
                 .fixedSize(horizontal: false, vertical: true)
-            ScrollView([.vertical, .horizontal]) {
+            ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(change.diff.enumerated()), id: \.offset) { _, line in
                         DiffLineView(line: line)
@@ -132,13 +132,14 @@ private struct DiffLineView: View {
         let marker = line.kind == .added ? "+" : line.kind == .removed ? "−" : " "
         let tint: Color = line.kind == .added ? .green : line.kind == .removed ? .red : .clear
 
-        Text(line.kind == .skipped ? "  ⋯" : "\(marker) \(line.text)")
-            .font(.system(size: 11, design: .monospaced))
-            .foregroundStyle(line.kind == .skipped ? .secondary : .primary)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(tint.opacity(0.16))
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(marker)
+            Text(line.kind == .skipped ? "⋯" : line.text)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .font(.system(size: 11, design: .monospaced))
+        .foregroundStyle(line.kind == .skipped ? .secondary : .primary)
+        .padding(.horizontal, 8)
+        .background(tint.opacity(0.16))
     }
 }
