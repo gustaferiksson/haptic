@@ -1,0 +1,10 @@
+{
+  "model": "opus",
+  "env": {
+    "PATH_HINT": "/opt/homebrew/bin"
+  },
+  "permissions": {
+    "allow": []
+  },
+  "includeCoAuthoredBy": false
+}
