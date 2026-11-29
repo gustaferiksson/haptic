@@ -50,7 +50,7 @@ Any process running as the user can reach both sockets; that's the same trust bo
 | Key | Value | Why |
 |---|---|---|
 | `Label` | `dev.gustaf.Haptic.agent` | |
-| `BundleProgram` | `Contents/MacOS/Haptic` | The app itself is the agent: one process serves the sockets and shows the `MenuBarExtra` |
+| `BundleProgram` | `Contents/MacOS/Haptic` | The app itself is the agent: one process serves the sockets and shows the menu bar item |
 | `RunAtLoad` | true | Haptic runs from login, so built-in triggers and the menu bar item are there without a first request. `register()` also starts it at once |
 | `KeepAlive` | `SuccessfulExit`: false | Restarted after a crash or SIGKILL, never after Quit (exit 0) |
 | `LimitLoadToSessionType` | `Aqua` | It shows UI |
@@ -173,7 +173,7 @@ Choose A: no extra dialogs, the bridge always matches the app, and it's proven. 
 - Fallback to B if a future Logi Plugin Service stops honouring links.
 - Cleanup: the spike's live `HapticSpike.link` points into a scratchpad a reboot can clear. Layer 0 removes it once its measurements are done; Connect also deletes it if present.
 
-**States** (shown in Settings › Devices, highest first). Once the link exists, the menu's problem line (§6) also shows the first three failing states and "Bridge didn't load"; "Bridge not installed", "Bridge outdated" and "Mouse not connected" never reach the menu:
+**States** (shown in Settings › Devices, highest first). Once the link exists, the menu's problem row (§6) also shows the first three failing states and "Bridge didn't load"; "Bridge not installed", "Bridge outdated" and "Mouse not connected" never reach the menu:
 
 | State | Detected by | Shown | Action |
 |---|---|---|---|
@@ -191,15 +191,15 @@ Options+ may also hide per-plugin haptics or set strength to Off; Haptic can't s
 
 | Surface | What it is |
 |---|---|
-| Menu bar | `MenuBarExtra`, `.menu` style, SF Symbol only |
-| Menu | Plain items only (below) |
+| Menu bar | `NSStatusItem` + `NSMenu`, SF Symbol only |
+| Menu | amped's rows: a badge row, toggle rows, then Settings and Quit (below) |
 | Settings | One window, one grouped `Form`, no tabs |
 | Claude Code sheet | The settings.json diff and Install/Remove confirmation |
 | System prompts | Calendar full access, only when its trigger is turned on. Nothing else: no Input Monitoring, Accessibility or Bluetooth |
 
 No onboarding window, no notifications, no Dock icon (`LSUIElement`). First launch by the user opens Settings once, where the Devices section is the setup. Reopening the app (Finder, Spotlight) opens Settings, using rinse's app-menu workaround and its activation policy switch while Settings is open.
 
-**Divergence from rinse and tape:** both use `NSStatusItem` + `NSMenu` because their menus need custom rows (tape's `flow.md` §4). Haptic's menu has only plain items, so `MenuBarExtra` and pure SwiftUI hold.
+**Same as amped:** `NSStatusItem` + `NSMenu` with SwiftUI rows in `NSHostingView` items (amped's `StatusMenu` and `MenuRows`, copied with their sizes, highlight and switch), so Haptic's menu looks like its neighbours in the menu bar.
 
 ### Menu bar icon
 
@@ -208,17 +208,21 @@ No onboarding window, no notifications, no Dock icon (`LSUIElement`). First laun
 ### Menu
 
 ```
-Using MX Master 4                 disabled status line
-Pause Haptics                     Resume Haptics while paused
+(◉) Haptics                       click toggles pause
+    On · MX Master 4
+(!) Logi Options+ Isn't Running   only when something needs fixing; opens Settings
+    Open Haptic Settings to fix
+──
+Switching Spaces            [on]
 ──
 Install Haptic 0.x and Relaunch   only when an update is staged
-Settings…                     ⌘,
+Haptic Settings…              ⌘,
 Quit Haptic                   ⌘Q
 ```
 
-Status line: "Using MX Master 4", "Using Built-in Trackpad", "Using Magic Trackpad", "Using Built-in Trackpad and Magic Trackpad" or "No haptic device". When the mouse needs fixing (§5 states), an enabled second line says what ("Logi Options+ Isn't Running…") and opens Settings. A trackpad-only user, who never connects the bridge, never sees it. No test or device items: Settings has Test, and routing is automatic.
+Haptics row: the menu bar symbol in an accent-coloured circle (grey while paused), subtitle "On · MX Master 4", "On · Built-in Trackpad", "On · Magic Trackpad", "On · No haptic device" or "Paused". When something needs fixing, a second badge row says what ("Allow Haptic in the Background" while the agent needs approval; once the link exists, the mouse's §5 states such as "Logi Options+ Isn't Running") and opens Settings. A trackpad-only user, who never connects the bridge, never sees the mouse ones. No test or device items: Settings has Test, and routing is automatic.
 
-**Pause Haptics** is the in-the-moment silence (meetings). Its label changes to Resume Haptics instead of a checkmark (HIG, changeable menu labels). It persists until resumed. It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
+**Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Paused". It persists until resumed. It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
 
 ### Settings (one window titled "Haptic Settings", about 480 pt wide)
 

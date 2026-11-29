@@ -17,6 +17,7 @@ enum Snapshots {
         var trackpad = DeviceStatus(kind: .trackpad, available: false, detail: "The built-in trackpad is unavailable while the lid is closed.")
         var needsApproval = false
         var paused = false
+        var highlighted: NSUserInterfaceItemIdentifier?
     }
 
     static func capture(to directory: URL) async -> Never {
@@ -47,24 +48,22 @@ enum Snapshots {
 
         let magic = DeviceStatus(kind: .trackpad, available: true, detail: "Magic Trackpad")
         let menus = [
-            Scenario(name: "mouse"),
-            Scenario(name: "trackpad", mouseConnected: false, target: .trackpad, trackpad: magic),
+            Scenario(name: "on"),
+            Scenario(name: "trackpad", mouseConnected: false, target: .trackpad, trackpad: magic, highlighted: StatusMenu.switchingSpacesItem),
             Scenario(name: "paused", paused: true),
             Scenario(name: "service-not-running", state: .serviceNotRunning, target: .trackpad, trackpad: builtIn),
+            Scenario(name: "needs-approval", needsApproval: true, highlighted: StatusMenu.hapticsItem),
             Scenario(name: "no-device", state: .notInstalled, linked: false, target: nil),
         ]
         for scenario in menus {
             let (haptics, bridge) = models(for: scenario)
-            let menu = NSHostingMenu(rootView: HapticMenu(haptics: haptics, bridge: bridge))
-            try? await Task.sleep(for: .milliseconds(100))
-            print("menu-\(scenario.name):")
-            for item in menu.items {
-                print("  \(outline(of: item))")
-            }
+            let statusMenu = StatusMenu(haptics: haptics, bridge: bridge)
+            statusMenu.highlight.item = scenario.highlighted
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 NSApp.appearance = NSAppearance(named: appearance)
+                statusMenu.menuNeedsUpdate(statusMenu.menu)
                 let file = directory.appending(path: "menu-\(scenario.name)-\(appearance == .aqua ? "light" : "dark").png")
-                guard await write(imitation(of: menu), to: file) else { fail(#line) }
+                guard await write(imitation(of: statusMenu.menu), to: file) else { fail(#line) }
             }
         }
 
@@ -94,38 +93,32 @@ enum Snapshots {
         return (haptics, bridge)
     }
 
-    private static func outline(of item: NSMenuItem) -> String {
-        if item.isSeparatorItem { return "──" }
-        let details = [
-            item.keyEquivalent.isEmpty ? nil : "⌘\(item.keyEquivalent.uppercased())",
-            item.isEnabled ? nil : "disabled",
-        ].compactMap { $0 }
-        return "\(item.title)\(details.isEmpty ? "" : " (\(details.joined(separator: ", ")))")"
-    }
-
-    // An imitation drawn from the real NSMenuItems: off screen AppKit can't draw a standard menu.
+    // The real row views, with separators and standard items imitated around them: off screen AppKit can't draw a standard menu.
     private static func imitation(of menu: NSMenu) -> NSWindow {
-        let width: CGFloat = 240
+        let width = StatusMenu.width
         let rows = menu.items.map { item -> NSView in
-            guard !item.isSeparatorItem else {
-                let separator = NSBox(frame: NSRect(x: 0, y: 0, width: width - 24, height: 12))
-                separator.boxType = .separator
-                return separator
+            if let view = item.view {
+                item.view = nil
+                return view
             }
-            let row = NSView(frame: NSRect(x: 0, y: 0, width: width - 24, height: 24))
+            guard !item.isSeparatorItem else {
+                let separator = NSBox(frame: NSRect(x: 14, y: 0, width: width - 28, height: 12))
+                separator.boxType = .separator
+                let row = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 12))
+                row.addSubview(separator)
+                return row
+            }
+            let row = NSView(frame: NSRect(x: 0, y: 0, width: width, height: 24))
             let title = NSTextField(labelWithString: item.title)
             title.font = .menuFont(ofSize: 0)
-            title.textColor = item.isEnabled ? .labelColor : .disabledControlTextColor
-            title.frame = NSRect(x: 0, y: 4, width: width - 24, height: 16)
+            title.frame = NSRect(x: 14, y: 4, width: width - 28, height: 16)
             row.addSubview(title)
-            if !item.keyEquivalent.isEmpty {
-                let key = NSTextField(labelWithString: "⌘\(item.keyEquivalent.uppercased())")
-                key.font = .menuFont(ofSize: 0)
-                key.textColor = .secondaryLabelColor
-                key.alignment = .right
-                key.frame = NSRect(x: width - 80, y: 4, width: 48, height: 16)
-                row.addSubview(key)
-            }
+            let key = NSTextField(labelWithString: "⌘\(item.keyEquivalent.uppercased())")
+            key.font = .menuFont(ofSize: 0)
+            key.textColor = .secondaryLabelColor
+            key.alignment = .right
+            key.frame = NSRect(x: width - 62, y: 4, width: 48, height: 16)
+            row.addSubview(key)
             return row
         }
         let height = rows.map(\.frame.height).reduce(12, +)
@@ -134,7 +127,7 @@ enum Snapshots {
         background.state = .active
         var top = height - 6
         for row in rows {
-            row.setFrameOrigin(NSPoint(x: 12, y: top - row.frame.height))
+            row.setFrameOrigin(NSPoint(x: 0, y: top - row.frame.height))
             background.addSubview(row)
             top -= row.frame.height
         }

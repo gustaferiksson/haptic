@@ -9,10 +9,10 @@ final class Haptics {
     var mouseConnected = false
     var needsApproval = false
 
-    var statusLine: String {
+    var deviceName: String {
         guard let target = status?.target else { return "No haptic device" }
-        if target == .mouse { return "Using MX Master 4" }
-        return "Using \(status?.devices.first { $0.kind == .trackpad }?.detail ?? "Trackpad")"
+        if target == .mouse { return "MX Master 4" }
+        return status?.devices.first { $0.kind == .trackpad }?.detail ?? "Trackpad"
     }
 
     func start() async {

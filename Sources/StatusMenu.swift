@@ -1,0 +1,127 @@
+import AppKit
+import SwiftUI
+
+@Observable @MainActor
+final class MenuHighlight {
+    var item: NSUserInterfaceItemIdentifier?
+}
+
+@MainActor
+final class StatusMenu: NSObject, NSMenuDelegate {
+    static let width: CGFloat = 300
+    static let badgeSize: CGFloat = 26
+    static let hapticsItem = NSUserInterfaceItemIdentifier("haptics")
+    static let problemItem = NSUserInterfaceItemIdentifier("problem")
+    static let switchingSpacesItem = NSUserInterfaceItemIdentifier("switchingSpaces")
+
+    let menu = NSMenu()
+    let highlight = MenuHighlight()
+    private let haptics: Haptics
+    private let bridge: Bridge
+    private var statusItem: NSStatusItem?
+    private var observation: Task<Void, Never>?
+
+    init(haptics: Haptics, bridge: Bridge) {
+        self.haptics = haptics
+        self.bridge = bridge
+        super.init()
+        menu.delegate = self
+        menu.autoenablesItems = false
+        menu.minimumWidth = Self.width
+    }
+
+    func install() {
+        let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        item.menu = menu
+        statusItem = item
+        observation = Task { [haptics] in
+            for await _ in Observations({ haptics.paused }) {
+                updateImage()
+            }
+        }
+    }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        let haptics = rowItem(Self.hapticsItem, "Haptics", #selector(togglePaused), HapticsRow(haptics: haptics, highlight: highlight))
+        let problemItems = problem.map { [rowItem(Self.problemItem, $0, #selector(openProblem), ProblemRow(title: $0, highlight: highlight))] } ?? []
+        menu.items = [haptics] + problemItems + [
+            .separator(),
+            rowItem(Self.switchingSpacesItem, "Switching Spaces", #selector(toggleSwitchingSpaces), SwitchingSpacesRow(highlight: highlight)),
+            .separator(),
+            actionItem("Haptic Settings…", #selector(openSettings), key: ","),
+            actionItem("Quit Haptic", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp),
+        ]
+    }
+
+    func menu(_ menu: NSMenu, willHighlight item: NSMenuItem?) {
+        highlight.item = item?.identifier
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        highlight.item = nil
+    }
+
+    private var problem: String? {
+        if haptics.needsApproval { return "Allow Haptic in the Background" }
+        guard bridge.linked else { return nil }
+        if bridge.state == .optionsNotInstalled { return "Logi Options+ Isn’t Installed" }
+        if bridge.state == .serviceNotRunning { return "Logi Options+ Isn’t Running" }
+        if bridge.state == .didNotLoad { return "Logi Options+ Bridge Didn’t Start" }
+        return nil
+    }
+
+    private func updateImage() {
+        statusItem?.button?.image = NSImage(
+            systemSymbolName: menuBarSymbol,
+            variableValue: haptics.paused ? 0 : 1,
+            accessibilityDescription: haptics.paused ? "Haptic, paused" : "Haptic"
+        )
+    }
+
+    private func rowItem<Content: View>(_ id: NSUserInterfaceItemIdentifier, _ title: String, _ action: Selector, _ row: Content) -> NSMenuItem {
+        let view = MenuRowHostingView(rootView: row)
+        view.setFrameSize(view.fittingSize)
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+        item.view = view
+        item.identifier = id
+        item.target = self
+        return item
+    }
+
+    private func actionItem(_ title: String, _ action: Selector, key: String, target: AnyObject? = nil) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        item.target = target ?? self
+        // macOS assigns symbols to items like Settings… and Quit, and 27 shows only some of them; Wi-Fi's menu shows none.
+        if #available(macOS 27, *) { item.preferredImageVisibility = .hidden }
+        return item
+    }
+
+    @objc private func togglePaused() {
+        haptics.togglePaused()
+    }
+
+    @objc private func openProblem() {
+        menu.cancelTracking()
+        showSettingsWindow()
+    }
+
+    @objc private func toggleSwitchingSpaces() {
+        UserDefaults.standard.set(!(UserDefaults.standard.object(forKey: "switchingSpaces") as? Bool ?? true), forKey: "switchingSpaces")
+    }
+
+    @objc private func openSettings() {
+        showSettingsWindow()
+    }
+}
+
+// Custom menu item views get mouse events but no action; sending it here matches a standard item's click.
+private final class MenuRowHostingView<Content: View>: NSHostingView<Content> {
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        frame.contains(point) ? self : nil
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard let item = enclosingMenuItem, item.isEnabled, let action = item.action else { return }
+        NSApp.sendAction(action, to: item.target, from: item)
+    }
+}

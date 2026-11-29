@@ -4,12 +4,14 @@ import AppKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let bridge = Bridge(mouse: mouse)
     let haptics = Haptics()
+    private lazy var statusMenu = StatusMenu(haptics: haptics, bridge: bridge)
     private var spaces: SpaceTrigger?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         spaces = SpaceTrigger(center: NSWorkspace.shared.notificationCenter, player: player) {
             UserDefaults.standard.object(forKey: "switchingSpaces") as? Bool ?? true
         }
+        statusMenu.install()
         Task { await haptics.start() }
         Task { [haptics] in await bridge.watch { await haptics.refresh() } }
     }
