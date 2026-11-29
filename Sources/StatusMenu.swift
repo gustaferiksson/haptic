@@ -34,6 +34,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.menu = menu
         statusItem = item
+        updateImage()
         observation = Task { [haptics] in
             for await _ in Observations({ haptics.paused }) {
                 updateImage()
@@ -42,9 +43,9 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        let haptics = rowItem(Self.hapticsItem, "Haptics", #selector(togglePaused), HapticsRow(haptics: haptics, highlight: highlight))
+        let hapticsItem = rowItem(Self.hapticsItem, "Haptics", #selector(togglePaused), HapticsRow(haptics: haptics, highlight: highlight))
         let problemItems = problem.map { [rowItem(Self.problemItem, $0, #selector(openProblem), ProblemRow(title: $0, highlight: highlight))] } ?? []
-        menu.items = [haptics] + problemItems + [
+        menu.items = [hapticsItem] + problemItems + [
             .separator(),
             rowItem(Self.switchingSpacesItem, "Switching Spaces", #selector(toggleSwitchingSpaces), SwitchingSpacesRow(highlight: highlight)),
             .separator(),

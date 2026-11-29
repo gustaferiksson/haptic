@@ -23,7 +23,7 @@ struct ProblemRow: View {
 
     var body: some View {
         MenuRow(isHighlighted: highlight.item == StatusMenu.problemItem) {
-            BadgeRow(symbol: "exclamationmark.triangle.fill", tint: .yellow, title: title, subtitle: "Open Haptic Settings to fix", isOn: false)
+            BadgeRow(symbol: "exclamationmark.triangle.fill", tint: .secondary, title: title, subtitle: "Open Haptic Settings to fix", isOn: false)
         }
     }
 }
