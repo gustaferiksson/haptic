@@ -27,7 +27,18 @@ final class Haptics {
         status = await player.status().status
         mouseConnected = monitor.devices.mouseConnected
         needsApproval = agent.status == .requiresApproval
-        commandLineTool = commandLineToolState()
+        updateCommandLineTool()
+    }
+
+    func updateCommandLineTool() {
+        if commandLineToolState() == .stale, FileManager.default.isWritableFile(atPath: (commandLineToolLink as NSString).deletingLastPathComponent) {
+            _ = installCommandLineTool()
+        }
+        let tool = commandLineToolState()
+        guard tool != commandLineTool else { return }
+
+        commandLineTool = tool
+        keepClaudeHooksCurrent()
     }
 
     func togglePaused() {

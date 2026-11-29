@@ -46,6 +46,7 @@ enum Snapshots {
             Scenario(name: "cli-not-installed"),
             Scenario(name: "cli-installed", commandLineTool: .installed(path: "/opt/homebrew/bin/haptic")),
             Scenario(name: "cli-occupied", commandLineTool: .occupied),
+            Scenario(name: "cli-stale", commandLineTool: .stale),
             Scenario(name: "needs-approval", needsApproval: true),
         ]
         for scenario in general {
@@ -97,7 +98,8 @@ enum Snapshots {
         guard (try? ClaudeSettingsChange(.install(cli: cli), file: installed).apply()) != nil,
               (try? ClaudeSettingsChange(.install(cli: "/Users/you/Downloads/Haptic.app/Contents/Helpers/haptic"), file: moved).apply()) != nil,
               let install = try? ClaudeSettingsChange(.install(cli: cli), file: fresh),
-              let remove = try? ClaudeSettingsChange(.remove, file: installed)
+              let remove = try? ClaudeSettingsChange(.remove, file: installed),
+              (try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: moved.deletingLastPathComponent().path)) != nil
         else { fail(#line) }
 
         let laptop = Trigger.allCases
@@ -105,7 +107,7 @@ enum Snapshots {
         let scenarios: [(String, [Trigger], EKAuthorizationStatus, URL)] = [
             ("laptop", laptop, .notDetermined, fresh),
             ("desktop-set-up", desktop, .fullAccess, installed),
-            ("calendar-denied-needs-update", laptop, .denied, moved),
+            ("calendar-denied-refresh-failed", laptop, .denied, moved),
             ("invalid-json", desktop, .notDetermined, invalid),
             ("no-claude", desktop, .notDetermined, home.appending(path: "missing/.claude/settings.json")),
         ]
@@ -124,6 +126,7 @@ enum Snapshots {
                 guard await write(window, to: file) else { fail(#line) }
             }
         }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: moved.deletingLastPathComponent().path)
         try? FileManager.default.removeItem(at: home)
     }
 

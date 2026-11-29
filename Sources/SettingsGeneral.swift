@@ -38,6 +38,8 @@ private struct CommandLineToolRow: View {
         LabeledContent {
             if case .installed = haptics.commandLineTool {
                 Text("Installed")
+            } else if haptics.commandLineTool == .stale {
+                Button("Update…", action: install)
             } else {
                 Button("Install…") {
                     guard haptics.commandLineTool != .occupied else { return confirmingReplace = true }
@@ -60,11 +62,12 @@ private struct CommandLineToolRow: View {
         if let failure { return "Couldn’t install: \(failure)" }
         if case .installed(let path) = haptics.commandLineTool { return path }
         if haptics.commandLineTool == .occupied { return "A different haptic is at \(commandLineToolLink)." }
+        if haptics.commandLineTool == .stale { return "\(commandLineToolLink) links to a copy of Haptic that moved." }
         return "Run haptic in Terminal and scripts."
     }
 
     private func install() {
         failure = installCommandLineTool()
-        haptics.commandLineTool = commandLineToolState()
+        haptics.updateCommandLineTool()
     }
 }

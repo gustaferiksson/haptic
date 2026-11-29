@@ -123,6 +123,13 @@ public struct ClaudeSettingsChange: Equatable, Sendable {
         updated = document.data
     }
 
+    public static func refreshInstalledHooks(in file: URL, cli: String) throws -> Outcome? {
+        let change = try ClaudeSettingsChange(.install(cli: cli), file: file)
+        guard let original = change.original, try ClaudeHooks.state(of: JSONDocument(original).root, cli: cli) == .needsUpdate else { return nil }
+
+        return try change.apply()
+    }
+
     public var diff: [DiffLine] {
         lineDiff(from: String(decoding: original ?? Data(), as: UTF8.self), to: String(decoding: updated, as: UTF8.self))
     }

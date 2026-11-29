@@ -2,7 +2,7 @@ import Foundation
 import HapticCore
 
 enum CommandLineToolState: Equatable {
-    case notInstalled, occupied
+    case notInstalled, occupied, stale
     case installed(path: String)
 }
 
@@ -13,6 +13,7 @@ func commandLineToolState() -> CommandLineToolState {
     if let path = commandLineToolLinks.first(where: { URL(filePath: $0).resolvingSymlinksInPath().path == bundled }) {
         return .installed(path: path)
     }
+    if (try? FileManager.default.destinationOfSymbolicLink(atPath: commandLineToolLink))?.hasSuffix(ClaudeHooks.marker) == true { return .stale }
     guard (try? FileManager.default.attributesOfItem(atPath: commandLineToolLink)) != nil else { return .notInstalled }
     return .occupied
 }

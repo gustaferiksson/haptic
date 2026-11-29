@@ -1,7 +1,18 @@
 import HapticCore
 import SwiftUI
+import os
 
 let claudeSettingsFile = URL(filePath: NSHomeDirectory()).appending(path: ".claude/settings.json")
+
+func keepClaudeHooksCurrent() {
+    let log = Logger(subsystem: "dev.gustaf.Haptic", category: "claude")
+    do {
+        guard case .changed = try ClaudeSettingsChange.refreshInstalledHooks(in: claudeSettingsFile, cli: claudeHooksCommandLineTool()) else { return }
+        log.info("settings.json changed while refreshing the hooks, left it alone")
+    } catch {
+        log.error("refreshing the hooks: \(error, privacy: .public)")
+    }
+}
 
 struct ClaudeCodeRow: View {
     let settings: URL
@@ -13,10 +24,12 @@ struct ClaudeCodeRow: View {
 
     var body: some View {
         LabeledContent {
-            if problem != nil {
+            if problem != nil, state != .needsUpdate {
                 Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([settings]) }
+            } else if state == .needsUpdate {
+                Button("Retry", action: refresh)
             } else if let state {
-                Button(state == .setUp ? "Remove…" : state == .needsUpdate ? "Update…" : "Set Up…") { review(state == .setUp ? .remove : .install(cli: cli)) }
+                Button(state == .setUp ? "Remove…" : "Set Up…") { review(state == .setUp ? .remove : .install(cli: cli)) }
             }
         } label: {
             Text("Claude Code")
@@ -33,19 +46,29 @@ struct ClaudeCodeRow: View {
     private var subtitle: String {
         if let problem { return problem }
         if state == .setUp { return "Plays when Claude Code needs you or finishes." }
-        if state == .needsUpdate { return "Haptic moved since setup. Update the hooks to keep them working." }
         return "Feel it when Claude Code needs you or finishes."
     }
 
     private func refresh() {
+        state = nil
         do {
-            let data = FileManager.default.fileExists(atPath: settings.path) ? try Data(contentsOf: settings) : nil
-            let root = try data.map { try JSONDocument($0).root } ?? .object([])
-            state = try ClaudeHooks.state(of: root, cli: cli)
+            state = try currentState()
             problem = nil
+            guard state == .needsUpdate else { return }
+
+            if case .changed = try ClaudeSettingsChange.refreshInstalledHooks(in: settings, cli: cli) {
+                problem = "settings.json changed while Haptic was updating it."
+                return
+            }
+            state = try currentState()
         } catch {
             show(error)
         }
+    }
+
+    private func currentState() throws -> ClaudeHooksState {
+        let data = FileManager.default.fileExists(atPath: settings.path) ? try Data(contentsOf: settings) : nil
+        return try ClaudeHooks.state(of: data.map { try JSONDocument($0).root } ?? .object([]), cli: cli)
     }
 
     private func review(_ action: ClaudeSettingsChange.Action) {

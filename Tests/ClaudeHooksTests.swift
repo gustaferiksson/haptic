@@ -98,6 +98,51 @@ struct ClaudeHooksTests {
         #expect(try Data(contentsOf: settings) == original)
     }
 
+    @Test func staleHooksAreRewrittenAfterABackup() throws {
+        try fixture("claude-settings").write(to: settings)
+        _ = try ClaudeSettingsChange(.install(cli: "/Users/someone/Downloads/Haptic.app/Contents/Helpers/haptic"), file: settings).apply()
+        let stale = try Data(contentsOf: settings)
+
+        let outcome = try ClaudeSettingsChange.refreshInstalledHooks(in: settings, cli: commandLineToolLink)
+
+        #expect(outcome == .written)
+        #expect(try Data(contentsOf: settings.appendingPathExtension("haptic-backup")) == stale)
+        #expect(try ClaudeHooks.state(of: JSONDocument(Data(contentsOf: settings)).root, cli: commandLineToolLink) == .setUp)
+    }
+
+    @Test(arguments: ["claude-settings", "claude-settings-no-hooks"])
+    func hooksNeverSetUpAreNotInstalledByARefresh(fixture name: String) throws {
+        let original = try fixture(name)
+        try original.write(to: settings)
+
+        let outcome = try ClaudeSettingsChange.refreshInstalledHooks(in: settings, cli: cli)
+
+        #expect(outcome == nil)
+        #expect(try Data(contentsOf: settings) == original)
+        #expect(!FileManager.default.fileExists(atPath: settings.appendingPathExtension("haptic-backup").path))
+    }
+
+    @Test func currentHooksAndAMissingFileAreLeftAlone() throws {
+        let missing = try ClaudeSettingsChange.refreshInstalledHooks(in: settings, cli: cli)
+        try fixture("claude-settings").write(to: settings)
+        _ = try ClaudeSettingsChange(.install(cli: cli), file: settings).apply()
+        let installed = try Data(contentsOf: settings)
+
+        let current = try ClaudeSettingsChange.refreshInstalledHooks(in: settings, cli: cli)
+
+        #expect(missing == nil)
+        #expect(current == nil)
+        #expect(try Data(contentsOf: settings) == installed)
+    }
+
+    @Test func invalidJSONIsLeftAloneByARefresh() throws {
+        let original = try fixture("claude-settings-invalid")
+        try original.write(to: settings)
+
+        #expect(throws: ClaudeSettingsError.invalidJSON) { try ClaudeSettingsChange.refreshInstalledHooks(in: self.settings, cli: self.cli) }
+        #expect(try Data(contentsOf: settings) == original)
+    }
+
     @Test func invalidJSONIsRefusedAndLeftAlone() throws {
         let original = try fixture("claude-settings-invalid")
         try original.write(to: settings)

@@ -27,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             ], output: output),
         ]
         if hasBattery { triggers.append(PowerTrigger(states: watchPower(), initial: powerState(), output: output)) }
+        keepClaudeHooksCurrent()
         statusMenu.install()
         Task { await haptics.start() }
         Task { [haptics] in await bridge.watch { await haptics.refresh() } }
