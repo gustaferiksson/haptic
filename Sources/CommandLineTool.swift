@@ -6,7 +6,7 @@ enum CommandLineToolState: Equatable {
 }
 
 let commandLineToolLink = "/usr/local/bin/haptic"
-private let bundledCommandLineTool = Bundle.main.bundleURL.appending(path: "Contents/Helpers/haptic")
+let bundledCommandLineTool = Bundle.main.bundleURL.appending(path: "Contents/Helpers/haptic")
 
 func commandLineToolState() -> CommandLineToolState {
     let bundled = bundledCommandLineTool.resolvingSymlinksInPath().path
