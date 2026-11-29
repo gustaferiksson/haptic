@@ -3,9 +3,13 @@ import HapticCore
 import os
 import ServiceManagement
 
+let monitor = DeviceMonitor()
+
 let player = Player(
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-    backends: [MouseBackend(socketPath: bridgeSocketPath)]
+    mouse: MouseBackend(socketPath: bridgeSocketPath),
+    trackpad: TrackpadBackend(),
+    devices: { monitor.devices }
 )
 
 @main

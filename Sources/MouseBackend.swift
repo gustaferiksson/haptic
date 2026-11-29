@@ -3,7 +3,6 @@ import HapticCore
 import os
 
 actor MouseBackend: HapticBackend {
-    nonisolated let kind = DeviceKind.mouse
     private let socketPath: String
     private var connection: Int32?
     private var bridgeVersion = ""
@@ -20,7 +19,11 @@ actor MouseBackend: HapticBackend {
         return .available("MX Master 4 via HapticBridge \(bridgeVersion)")
     }
 
-    func play(_ haptic: Haptic) {
+    nonisolated func duration(of haptic: Haptic) -> Duration {
+        .milliseconds(750)
+    }
+
+    func play(_ haptic: Haptic, on trackpads: [UInt64]) {
         let reply = request(haptic.mouseWaveform)
         guard reply != "ok" else { return }
         Logger(subsystem: "dev.gustaf.Haptic", category: "mouse").error("bridge answered \(reply ?? "nothing", privacy: .public) to \(haptic.mouseWaveform, privacy: .public)")

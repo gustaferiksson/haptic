@@ -15,7 +15,7 @@ struct BridgeTests {
         let mouse = MouseBackend(socketPath: path)
 
         let availability = await mouse.availability()
-        await mouse.play(.attention)
+        await mouse.play(.attention, on: [])
 
         #expect(availability == .available("MX Master 4 via HapticBridge 0.1.0"))
         #expect(bridge.lines == ["hello", "knock"])
@@ -36,13 +36,13 @@ struct BridgeTests {
         let first = try FakeBridge(path: path)
         let mouse = MouseBackend(socketPath: path)
         _ = await mouse.availability()
-        await mouse.play(.success)
+        await mouse.play(.success, on: [])
         first.stop()
 
         let second = try FakeBridge(path: path)
         defer { second.stop() }
         let availability = await mouse.availability()
-        await mouse.play(.failure)
+        await mouse.play(.failure, on: [])
 
         #expect(first.lines == ["hello", "completed"])
         #expect(availability == .available("MX Master 4 via HapticBridge 0.1.0"))
@@ -53,7 +53,12 @@ struct BridgeTests {
         let directory = try makeSupportDirectory()
         let bridge = try FakeBridge(path: directory + "/bridge.sock")
         defer { bridge.stop() }
-        let player = Player(version: "test", backends: [MouseBackend(socketPath: directory + "/bridge.sock")])
+        let player = Player(
+            version: "test",
+            mouse: MouseBackend(socketPath: directory + "/bridge.sock"),
+            trackpad: FakeBackend(.unavailable("No trackpad")),
+            devices: { Devices(mouseConnected: true, trackpads: [], lidClosed: false) }
+        )
         let server = ControlServer(listener: try listenUnixSocket(path: directory + "/haptic.sock"), player: player)
         defer { server.stop() }
 

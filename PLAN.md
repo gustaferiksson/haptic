@@ -30,11 +30,11 @@ Triggers   ─┘
 | `HapticBackend` | The protocol each device family implements: its devices with availability, and `play(_:)` |
 | `MouseBackend` | Sends a Logitech waveform name over `bridge.sock` to the bridge plugin |
 | `TrackpadBackend` | Plays pulse sequences through the private `MTActuator` API (`CreateFromDeviceID`, `Open`, `Actuate`, `Close`, all exported here, verified) |
-| `DeviceMonitor` | Publishes mouse presence, trackpads and lid state from IOKit notifications |
+| `DeviceMonitor` | Publishes mouse presence, trackpads and lid state: IORegistry reads (no Input Monitoring), refreshed on IOKit matching and root-domain interest notifications |
 | `ControlServer` | Serves the CLI on `haptic.sock`, which the agent creates and listens on itself |
 | `haptic` CLI | Parses arguments, sends one request (starting the agent when nothing answers), prints the answer |
 | `HapticBridge` | A minimal C# Logi Actions plugin that raises one plugin event per waveform name it reads |
-| `HapticCore` (local Swift package) | Pure logic shared by app and CLI: vocabulary, wire protocol, router, limiter, ordered JSON + Claude hooks merge |
+| `HapticCore` (local Swift package) | Pure logic shared by app and CLI: vocabulary (with each name's trackpad sequence), wire protocol, socket helpers; later ordered JSON + Claude hooks merge |
 
 **Socket ownership.** Both sockets live in `~/Library/Application Support/Haptic/` (directory 0700, sockets 0600, same pattern as the spike).
 
@@ -66,12 +66,14 @@ Any process running as the user can reach both sockets; that's the same trust bo
 **Backend protocol** (one Swift type per device family; a new source is one new type plus one column in the vocabulary table, §3):
 
 ```swift
-protocol HapticBackend: AnyObject, Sendable {
-    var kind: DeviceKind { get }            // .mouse, .trackpad; later .controller
-    var devices: [HapticDevice] { get }     // name, kind, availability(reason)
-    func play(_ haptic: Haptic) async throws
+protocol HapticBackend: Sendable {
+    func availability() async -> Availability            // the backend's own state: bridge hello, MTActuator symbols
+    func duration(of haptic: Haptic) -> Duration          // how long the device stays busy, for the limiter
+    func play(_ haptic: Haptic, on trackpads: [UInt64]) async   // trackpad Multitouch IDs from routing; the mouse ignores them
 }
 ```
+
+`Player` owns routing: it combines each backend's availability with `DeviceMonitor`'s snapshot (mouse connected, trackpads, lid), so the routing tests run with fake backends and a fake snapshot.
 
 ## 2. Routing
 
@@ -88,12 +90,12 @@ Automatic, no device picker in normal use. This replaces any "last touched" idea
 - Two trackpads available (lid open plus a Magic Trackpad): play on both. Haptic can't know which one a finger is on, and a trackpad pulse is felt only with a finger resting on it.
 - Paused (§6): every request answers `paused` and plays nothing, whatever sent it. Only Settings' Test buttons still play, because they are an explicit action.
 
-**Rate limiting** (per physical device, in `Player`):
+**Rate limiting** (in `Player`, one lane per device kind: the mouse, and the trackpads, which play each request together):
 
 - One haptic plays at a time. While one plays, at most one request waits; a newer one replaces it (latest wins, amped's `LatestWinsQueue` precedent).
 - The same haptic within 500 ms of itself collapses into one, so parallel Claude sessions or a trigger storm feel like one event.
-- Mouse: at least 150 ms between starts (jthaller's unmeasured default) **plus** the waveform's felt length. Both numbers come from the layer 0 measurement; until then use 150 ms and 600 ms.
-- Trackpad: the sequence's own length, with at least 90 ms between pulses (third-party probe; tuned in layer 2).
+- Mouse: at least 150 ms between starts (jthaller's unmeasured default) **plus** the waveform's felt length. Both numbers come from the layer 0 measurement (`Scripts/mouse-rate.sh`); until then a play keeps the mouse busy for 750 ms.
+- Trackpad: the sequence's own length plus 90 ms, with at least 90 ms between pulses (third-party probe; tuned by the feel pass).
 
 ## 3. Haptic vocabulary
 
@@ -125,6 +127,8 @@ The 10 plain names are final. Unused Logitech waveforms: `damp_state_change`, `s
 | 15 (= 16) | No pulse, a 6 ms low sine (60 to 100 Hz) | Soft low thud |
 
 So the trackpad has about 5 distinct single pulses against the mouse's 15 waveforms; richer meanings are sequences. "Distinct" is inferred from the plist and third-party reports, **not felt yet**: one probe felt ID 6 and 16 but not 15 (with non-zero extra arguments), and another uses 6 as its default. Always call `MTActuatorActuate(actuator, id, 0, 0, 0)`. Layer 2 starts with a feel pass and rewrites this table.
+
+From a Terminal process with no entitlements (lid closed, built-in trackpad), `MTActuatorOpen` returned 0 and `MTActuatorActuate` returned 0 for IDs 1 to 6, 15 and 16, and `kIOReturnNotFound` (0xE00002F0) for 7 to 14, matching the plist. A return of 0 says nothing about feel.
 
 **No public fallback.** If MultitouchSupport's symbols fail to load, trackpads are unavailable ("Trackpad haptics aren't available on this version of macOS."). `NSHapticFeedbackManager` was considered and cut: a third-party probe found it drops taps under 400 ms apart and may be ignored while the app isn't active, which a menu bar app never is.
 
@@ -380,7 +384,7 @@ Each layer works end to end before the next starts. Tests sit where modules meet
 |---|---|---|
 | 0. Measure (spike) | Nothing new. `rate.sh` at 50, 100, 150, 250 ms per waveform; each waveform's felt length; whether raises queue or drop; whether a raise reaches a sleeping mouse (Bluetooth and Bolt) and whether a sleeping Bluetooth mouse stays in the IORegistry; whether Options+ lists the events or can disable them; why the log says "30 events added" for 15; service restart behaviour; `logiplugintool devmode` state | Numbers recorded in `docs/flow.md` §2 and §3; spike link removed |
 | 1. CLI → app → mouse | First: prove socket activation for the `SMAppService` agent with `BundleProgram` (proved, then dropped: §14 Q1). Then `HapticCore` (vocabulary, wire protocol), `HapticBridge` + `Bridge/build.sh`, app with `MenuBarExtra` running as the agent, `ControlServer`, `MouseBackend`, `Player` (mouse only), CLI `play`, `list` and `status`, bridge installed by hand via `.link` | `haptic play attention` buzzes the MX Master 4 from a cold start (the CLI starts the agent) |
-| 2. Trackpad and routing | `TrackpadBackend` (MTActuator), `DeviceMonitor` (HID, multitouch, clamshell), automatic routing and limiter. Feel pass over IDs 1 to 16 and the §3 sequences | Lid closed: plays on mouse; receiver unplugged + lid open: trackpad; `--device` overrides; table rewritten from the feel pass |
+| 2. Trackpad and routing | `TrackpadBackend` (MTActuator), `DeviceMonitor` (HID, multitouch, clamshell), automatic routing and limiter. Feel pass over IDs 1 to 16 and the §3 sequences | Built (routing, limiter, monitor; routing tests with fake backends and a fake snapshot). Feel pass: `Scripts/feel.sh`. Done when: lid closed: plays on mouse; receiver unplugged + lid open: trackpad; `--device` overrides; table rewritten from the feel pass |
 | 3. Bridge lifecycle and Settings | Connect / reload / version check, the §5 state table, Settings window, menu, Test buttons, agent approval state, `-settingsSnapshot` render hook (tape's pattern) | Every §5 state reproduced and rendered; dangling-link behaviour known |
 | 4. Integrations | URL scheme, App Intents, Claude hooks installer and sheet, built-in triggers, Calendar permission flow | Each surface plays through the same `Player` path; first-launch rule holds for URL and Intent launches |
 | 5. Ship | Icon, updater, cask, CI, README | A tagged release installs via the cask and updates itself |
@@ -404,10 +408,10 @@ Each is one new `HapticBackend` type plus one column in §3; none is v1.
 ## 14. Open questions and risks
 
 1. **`haptic.sock` path (resolved: socket activation dropped).** Socket activation worked (layer 1 probe: `launch_activate_socket` handed over the listener, SIGSEGV respawned, SIGTERM didn't), but launchd doesn't expand `~` in `SockPathName`, so the plist had to carry `/Users/gustaf/...` literally; and triggers waited for a first request after login. The respawn throttle remains (Q11). The agent now runs at load and binds `haptic.sock` itself (§1).
-2. **Mouse timing unmeasured.** Minimum gap, per-waveform length, and whether `RaiseEvent` queues or drops (layer 0).
+2. **Mouse timing unmeasured.** Minimum gap, per-waveform length, and whether `RaiseEvent` queues or drops (layer 0, `Scripts/mouse-rate.sh`: each name's waveform 4 times at 250, 150, 100 and 50 ms gaps, straight to the bridge).
 3. **`.link` longevity.** Documented for development only; a Logi Plugin Service update could stop honouring it. Dangling-link behaviour after the app is trashed is unknown. Fallback: option B.
 4. **Bridge build in CI.** rinse's workflows run on the `xcode-27` runner label, and whether that runner can start Apple `container` (it needs virtualization) is unknown. Recommendation, which works either way: commit `Bridge/dist/` (a few files, tens of KB) built locally, and have an `ubuntu-latest` job rebuild it in the same `dotnet/sdk:10.0` image and fail if it differs. Alternative: that job uploads an artifact the release consumes, which needs a change to the shared `macos-release` workflow.
-5. **Trackpad feel unverified.** The ID table comes from the plist and third-party probes; with no public fallback, a macOS update that breaks MultitouchSupport leaves mouse-less users with nothing until Haptic is fixed.
+5. **Trackpad feel unverified.** The ID table comes from the plist and third-party probes; with no public fallback, a macOS update that breaks MultitouchSupport leaves mouse-less users with nothing until Haptic is fixed. `Scripts/feel.sh` plays IDs 1 to 16 and each §3 sequence with a label and a 2 s pause; `.build/actuate <id> [<gap ms> <id> ...]` tries a new sequence.
 6. **Magic Trackpad.** None here to confirm `ActuationSupported`, `MT Built-In = No` and that `MTActuatorCreateFromDeviceID` drives it.
 7. **Private API.** MultitouchSupport can change in any macOS update; `dlsym` limits the damage to trackpads going unavailable.
 8. **Claude double fire.** Whether a permission prompt fires both `PermissionRequest` and `Notification` `permission_prompt`; the mapping uses only Notification. Also whether `claude -p` runs should buzz on Stop (they will).

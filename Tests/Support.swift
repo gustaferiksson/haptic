@@ -51,21 +51,27 @@ func waitUntil(_ condition: () async -> Bool) async {
 }
 
 actor FakeBackend: HapticBackend {
-    nonisolated let kind: DeviceKind
     private let state: Availability
+    private nonisolated let length: Duration
     private(set) var played: [Haptic] = []
+    private(set) var trackpads: [[UInt64]] = []
 
-    init(_ kind: DeviceKind, _ state: Availability) {
-        self.kind = kind
+    init(_ state: Availability, duration: Duration = .milliseconds(100)) {
         self.state = state
+        length = duration
     }
 
     func availability() -> Availability {
         state
     }
 
-    func play(_ haptic: Haptic) {
+    nonisolated func duration(of haptic: Haptic) -> Duration {
+        length
+    }
+
+    func play(_ haptic: Haptic, on trackpads: [UInt64]) {
         played.append(haptic)
+        self.trackpads.append(trackpads)
     }
 }
 
