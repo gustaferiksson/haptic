@@ -12,7 +12,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     static let badgeSize: CGFloat = 26
     static let hapticsItem = NSUserInterfaceItemIdentifier("haptics")
     static let problemItem = NSUserInterfaceItemIdentifier("problem")
-    static let switchingSpacesItem = NSUserInterfaceItemIdentifier("switchingSpaces")
 
     let menu = NSMenu()
     let highlight = MenuHighlight()
@@ -45,11 +44,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         let hapticsItem = rowItem(Self.hapticsItem, "Haptics", #selector(togglePaused), HapticsRow(haptics: haptics, highlight: highlight))
         let problemItems = problem.map { [rowItem(Self.problemItem, $0, #selector(openProblem), ProblemRow(title: $0, highlight: highlight))] } ?? []
-        var items = [hapticsItem] + problemItems + [
-            .separator(),
-            rowItem(Self.switchingSpacesItem, "Switching Spaces", #selector(toggleSwitchingSpaces), SwitchingSpacesRow(highlight: highlight)),
-            .separator(),
-        ]
+        var items = [hapticsItem] + problemItems + [.separator()]
         if NSEvent.modifierFlags.contains(.option) {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
@@ -114,10 +109,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.cancelTracking()
         UserDefaults.standard.set((haptics.needsApproval ? SettingsTab.general : .devices).rawValue, forKey: "settingsTab")
         showSettingsWindow()
-    }
-
-    @objc private func toggleSwitchingSpaces() {
-        UserDefaults.standard.set(!(UserDefaults.standard.object(forKey: "switchingSpaces") as? Bool ?? true), forKey: "switchingSpaces")
     }
 
     @objc private func openSettings() {

@@ -1,5 +1,6 @@
 #if DEBUG
 import AppKit
+import EventKit
 import HapticCore
 import SwiftUI
 
@@ -51,12 +52,12 @@ enum Snapshots {
             let (haptics, _) = models(for: scenario)
             await writeSettings(GeneralSettings(haptics: haptics), title: "General", name: "general-\(scenario.name)", in: directory)
         }
-        await writeSettings(TriggersSettings(), title: "Triggers", name: "triggers", in: directory)
+        await captureTriggers(to: directory)
 
         let magic = DeviceStatus(kind: .trackpad, available: true, detail: "Magic Trackpad")
         let menus = [
             Scenario(name: "on"),
-            Scenario(name: "trackpad", mouseConnected: false, target: .trackpad, trackpad: magic, highlighted: StatusMenu.switchingSpacesItem),
+            Scenario(name: "trackpad", mouseConnected: false, target: .trackpad, trackpad: magic, highlighted: StatusMenu.hapticsItem),
             Scenario(name: "paused", paused: true),
             Scenario(name: "service-not-running", state: .serviceNotRunning, target: .trackpad, trackpad: builtIn),
             Scenario(name: "needs-approval", needsApproval: true, highlighted: StatusMenu.hapticsItem),
@@ -85,6 +86,92 @@ enum Snapshots {
         }
         exit(0)
     }
+
+    private static func captureTriggers(to directory: URL) async {
+        let cli = "/Applications/Haptic.app/Contents/Helpers/haptic"
+        let home = FileManager.default.temporaryDirectory.appending(path: "haptic-snapshots-\(UUID().uuidString.prefix(8))")
+        let fresh = claudeSettings(in: home, "fresh", sampleClaudeSettings)
+        let installed = claudeSettings(in: home, "installed", sampleClaudeSettings)
+        let moved = claudeSettings(in: home, "moved", sampleClaudeSettings)
+        let invalid = claudeSettings(in: home, "invalid", "{\n  \"model\": \"opus\",\n}\n")
+        guard (try? ClaudeSettingsChange(.install(cli: cli), file: installed).apply()) != nil,
+              (try? ClaudeSettingsChange(.install(cli: "/Users/you/Downloads/Haptic.app/Contents/Helpers/haptic"), file: moved).apply()) != nil,
+              let install = try? ClaudeSettingsChange(.install(cli: cli), file: fresh),
+              let remove = try? ClaudeSettingsChange(.remove, file: installed)
+        else { fail(#line) }
+
+        let laptop = Trigger.allCases
+        let desktop = Trigger.allCases.filter { !$0.needsBattery }
+        let scenarios: [(String, [Trigger], EKAuthorizationStatus, URL)] = [
+            ("laptop", laptop, .notDetermined, fresh),
+            ("desktop-set-up", desktop, .fullAccess, installed),
+            ("calendar-denied-needs-update", laptop, .denied, moved),
+            ("invalid-json", desktop, .notDetermined, invalid),
+            ("no-claude", desktop, .notDetermined, home.appending(path: "missing/.claude/settings.json")),
+        ]
+        for (name, triggers, access, settings) in scenarios {
+            let tab = TriggersSettings(triggers: triggers, calendarAccess: access, claudeSettings: settings, cli: cli)
+            await writeSettings(tab, title: "Triggers", name: "triggers-\(name)", in: directory)
+        }
+
+        for (name, change, changed) in [("install", install, false), ("remove", remove, false), ("changed", install, true)] {
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                NSApp.appearance = NSAppearance(named: appearance)
+                let sheet = ClaudeHooksSheet(change: change, changedWhileReviewing: changed, confirm: {}, cancel: {})
+                let window = UnconstrainedWindow(contentViewController: NSHostingController(rootView: sheet.background(.windowBackground)))
+                window.styleMask = [.borderless]
+                let file = directory.appending(path: "sheet-claude-\(name)-\(appearance == .aqua ? "light" : "dark").png")
+                guard await write(window, to: file) else { fail(#line) }
+            }
+        }
+        try? FileManager.default.removeItem(at: home)
+    }
+
+    private static func claudeSettings(in home: URL, _ name: String, _ contents: String) -> URL {
+        let file = home.appending(path: "\(name)/.claude/settings.json")
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? Data(contents.utf8).write(to: file)
+        return file
+    }
+
+    private static let sampleClaudeSettings = """
+        {
+          "model": "opus",
+          "permissions": {
+            "allow": [
+              "Bash(git status)"
+            ]
+          },
+          "hooks": {
+            "Notification": [
+              {
+                "matcher": "permission_prompt",
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "~/.claude/hooks/notify.sh"
+                  }
+                ]
+              }
+            ],
+            "SessionStart": [
+              {
+                "hooks": [
+                  {
+                    "type": "command",
+                    "command": "~/.claude/hooks/start.sh"
+                  }
+                ]
+              }
+            ]
+          },
+          "statusLine": {
+            "type": "command",
+            "command": "~/.claude/statusline.sh"
+          }
+        }
+
+        """
 
     private static func models(for scenario: Scenario) -> (Haptics, Bridge) {
         let haptics = Haptics()
