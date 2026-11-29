@@ -13,27 +13,38 @@ struct SpaceTriggerTests {
         })
     }
 
-    @Test func switchingSpacesClicks() async throws {
+    @Test func switchingSpacesTaps() async throws {
         let trigger = SpaceTrigger(center: center, player: player, settle: .zero) { true }
 
         center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         try await Task.sleep(for: .milliseconds(200))
 
-        #expect(await mouse.played == [.click])
+        #expect(await mouse.played == [.tap])
         withExtendedLifetime(trigger) {}
     }
 
-    @Test func displaysChangingTogetherClickOnce() async throws {
+    @Test func displaysChangingTogetherTapOnce() async throws {
         let trigger = SpaceTrigger(center: center, player: player, settle: .zero) { true }
 
         for _ in 0..<3 {
             center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         }
-        try await Task.sleep(for: .milliseconds(700))
-        center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         try await Task.sleep(for: .milliseconds(300))
 
-        #expect(await mouse.played == [.click, .click])
+        #expect(await mouse.played == [.tap])
+        withExtendedLifetime(trigger) {}
+    }
+
+    @Test func quickSwitchesEachTap() async throws {
+        let trigger = SpaceTrigger(center: center, player: player, settle: .zero) { true }
+
+        for _ in 0..<3 {
+            center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
+            try await Task.sleep(for: .milliseconds(120))
+        }
+        try await Task.sleep(for: .milliseconds(100))
+
+        #expect(await mouse.played == [.tap, .tap, .tap])
         withExtendedLifetime(trigger) {}
     }
 
@@ -48,7 +59,7 @@ struct SpaceTriggerTests {
         center.post(name: NSWorkspace.activeSpaceDidChangeNotification, object: nil)
         try await Task.sleep(for: .milliseconds(200))
 
-        #expect(await mouse.played == [.click])
+        #expect(await mouse.played == [.tap])
         withExtendedLifetime(trigger) {}
     }
 

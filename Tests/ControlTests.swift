@@ -129,11 +129,11 @@ final class ControlTests {
     }
 
     @Test func sameHapticWithinHalfASecondPlaysOnce() async throws {
-        _ = try await runCLI(["play", "tap"], supportDirectory: directory)
-        _ = try await runCLI(["play", "tap"], supportDirectory: directory)
+        _ = try await runCLI(["play", "click"], supportDirectory: directory)
+        _ = try await runCLI(["play", "click"], supportDirectory: directory)
         try await Task.sleep(for: .milliseconds(300))
 
-        #expect(await mouse.played == [.tap])
+        #expect(await mouse.played == [.click])
     }
 
     @Test func quietHidesFailuresAndExitsZero() async throws {

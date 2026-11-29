@@ -104,7 +104,7 @@ actor Player {
     private func enqueue(_ haptic: Haptic, on kind: DeviceKind, trackpads: [UInt64]) {
         let lane = lanes[kind] ?? Lane()
         if lane.pending?.haptic == haptic { return }
-        if let last = lane.last, last.haptic == haptic, ContinuousClock.now - last.at < .milliseconds(500) { return }
+        if let last = lane.last, last.haptic == haptic, haptic != .tap, ContinuousClock.now - last.at < .milliseconds(500) { return }
 
         lanes[kind, default: Lane()].pending = (haptic, trackpads)
         if lane.scheduled { return }

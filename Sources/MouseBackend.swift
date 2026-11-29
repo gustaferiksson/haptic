@@ -21,7 +21,7 @@ actor MouseBackend: HapticBackend {
     }
 
     nonisolated func duration(of haptic: Haptic) -> Duration {
-        .milliseconds(750)
+        haptic == .tap ? .milliseconds(150) : .milliseconds(750)
     }
 
     func play(_ haptic: Haptic, on trackpads: [UInt64]) {

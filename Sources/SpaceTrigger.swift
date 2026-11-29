@@ -28,11 +28,11 @@ final class SpaceTrigger {
     private func spaceChanged() {
         let received = ContinuousClock.now
         guard isEnabled(), received >= quietUntil else { return }
-        if let lastFired, received - lastFired < .milliseconds(200) { return }
+        if let lastFired, received - lastFired < .milliseconds(30) { return }
 
         lastFired = received
         Task { [player] in
-            let response = await player.play(.click, on: nil)
+            let response = await player.play(.tap, on: nil)
             Logger(subsystem: "dev.gustaf.Haptic", category: "spaces").info("space change answered \(response.ok ? "ok" : response.error?.rawValue ?? "error", privacy: .public) \(Int((ContinuousClock.now - received) / .microseconds(1))) µs after the notification")
         }
     }

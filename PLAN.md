@@ -93,8 +93,8 @@ Automatic, no device picker in normal use. This replaces any "last touched" idea
 **Rate limiting** (in `Player`, one lane per device kind: the mouse, and the trackpads, which play each request together):
 
 - One haptic plays at a time. While one plays, at most one request waits; a newer one replaces it (latest wins, amped's `LatestWinsQueue` precedent).
-- The same haptic within 500 ms of itself collapses into one, so parallel Claude sessions or a trigger storm feel like one event.
-- Mouse: at least 150 ms between starts (jthaller's unmeasured default) **plus** the waveform's felt length. Both numbers come from the layer 0 measurement (`Scripts/mouse-rate.sh`); until then a play keeps the mouse busy for 750 ms.
+- The same haptic within 500 ms of itself collapses into one, so parallel Claude sessions or a trigger storm feel like one event. `tap` is exempt: it is short enough to play every time, so every Space switch is felt.
+- Mouse: at least 150 ms between starts (jthaller's unmeasured default) **plus** the waveform's felt length. Both numbers come from the layer 0 measurement (`Scripts/mouse-rate.sh`); until then a play keeps the mouse busy for 750 ms, and a `tap` (`subtle_collision`, the lightest single pulse) for 150 ms.
 - Trackpad: the sequence's own length plus 90 ms, with at least 90 ms between pulses (third-party probe; tuned by the feel pass).
 
 ## 3. Haptic vocabulary
@@ -322,7 +322,7 @@ Toggles only, one per row (a display or power row covers connect and disconnect)
 
 | Trigger | API (verified in SDK headers) | Haptic | Default |
 |---|---|---|---|
-| Switching Spaces (built in layer 3) | `NSWorkspace.activeSpaceDidChangeNotification` (NSWorkspace.h, 10.6); fires on the leading edge, ignores repeats within 200 ms (several displays) and the 2 s after launch or wake; logs the notification-to-accepted delay (category `spaces`) | `click` | On |
+| Switching Spaces (built in layer 3) | `NSWorkspace.activeSpaceDidChangeNotification` (NSWorkspace.h, 10.6); fires on the leading edge, ignores repeats within 30 ms (several displays changing together) and the 2 s after launch or wake; logs the notification-to-accepted delay (category `spaces`) | `tap` (one short pulse on both devices, so quick switches each tap) | On |
 | Connecting a display | `CGDisplayRegisterReconfigurationCallback` with `kCGDisplayAddFlag` / `kCGDisplayRemoveFlag` (CGDisplayConfiguration.h) | `notify` / `bump` | On |
 | Connecting power | `kIOPSNotifyPowerSource` notify key + `IOPSGetProvidingPowerSourceType` (IOPowerSources.h) | `tap` / `bump` | On (laptops) |
 | Low battery | `kIOPSNotifyLowBattery` + `IOPSGetBatteryWarningLevel` (IOPowerSources.h) | `warning` | On (laptops) |
