@@ -8,6 +8,9 @@ struct SettingsView: View {
     @AppStorage("switchingSpaces") private var switchingSpaces = true
 
     var body: some View {
+        let trackpad = haptics.status?.devices.first { $0.kind == .trackpad }
+        let cliPath = Bundle.main.bundleURL.appending(path: "Contents/Helpers/haptic").path
+
         Form {
             Section {
                 LabeledContent {
@@ -17,18 +20,18 @@ struct SettingsView: View {
                     Text(mouseState)
                 }
                 LabeledContent {
-                    if haptics.trackpad?.available == true {
-                        Button("Test") { haptics.test(.trackpad) }
+                    if trackpad?.available == true {
+                        Button("Test") { Task { _ = await player.playIgnoringPause(.click, on: .trackpad) } }
                     }
                 } label: {
                     Text("Trackpad")
-                    Text(haptics.trackpad?.detail ?? "Checking…")
+                    Text(trackpad?.detail ?? "Checking…")
                 }
             } header: {
                 Text("Devices")
             } footer: {
                 Text("Haptic plays on your mouse when it’s connected, otherwise on your trackpad. Strength follows Logi Options+ and Trackpad settings.")
-                if mouseReady {
+                if bridge.state == .ready && haptics.mouseConnected {
                     Text("Didn’t feel it? Check Logi Options+ › MX Master 4 › Haptic Feedback.")
                 }
             }
@@ -87,10 +90,6 @@ struct SettingsView: View {
         }
     }
 
-    private var cliPath: String {
-        Bundle.main.bundleURL.appending(path: "Contents/Helpers/haptic").path
-    }
-
     private var mouseState: String {
         if bridge.state == .checking { return "Checking…" }
         if bridge.state == .optionsNotInstalled { return "Logi Options+ isn’t installed." }
@@ -101,10 +100,6 @@ struct SettingsView: View {
         if bridge.state == .didNotLoad { return "The Logi Options+ bridge didn’t start." }
         if !haptics.mouseConnected { return "MX Master 4 isn’t connected. Haptics play on the trackpad." }
         return "Ready"
-    }
-
-    private var mouseReady: Bool {
-        bridge.state == .ready && haptics.mouseConnected
     }
 
     @ViewBuilder private var mouseActions: some View {
@@ -123,8 +118,8 @@ struct SettingsView: View {
                 Button("Show Log") { NSWorkspace.shared.open(Bridge.log) }
                 Button("Try Again") { Task { await bridge.reload() } }
             }
-        } else if mouseReady {
-            Button("Test") { haptics.test(.mouse) }
+        } else if haptics.mouseConnected {
+            Button("Test") { Task { _ = await player.playIgnoringPause(.click, on: .mouse) } }
         }
     }
 }

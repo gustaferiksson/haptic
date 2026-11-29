@@ -9,16 +9,6 @@ public func sendControlRequest(_ request: Request, timeout: TimeInterval = 5) th
     return try JSONDecoder().decode(Response.self, from: Data(reply.utf8))
 }
 
-public func waitForControlSocket() {
-    for _ in 0..<100 {
-        if let fd = try? connectUnixSocket(path: controlSocketPath, timeout: 1) {
-            close(fd)
-            return
-        }
-        usleep(50_000)
-    }
-}
-
 public func runTool(_ path: String, _ arguments: [String]) -> Int32 {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)

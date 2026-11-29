@@ -27,7 +27,13 @@ func startAgent(launchedBy launcher: Launcher) async -> Int32 {
     }
 
     if launcher == .user {
-        waitForControlSocket()
+        for _ in 0..<100 {
+            if let fd = try? connectUnixSocket(path: controlSocketPath, timeout: 1) {
+                close(fd)
+                break
+            }
+            usleep(50_000)
+        }
         _ = try? sendControlRequest(Request(cmd: .settings))
     }
     return 0

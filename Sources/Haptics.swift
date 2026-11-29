@@ -12,15 +12,10 @@ final class Haptics {
     var statusLine: String {
         guard let target = status?.target else { return "No haptic device" }
         if target == .mouse { return "Using MX Master 4" }
-        return "Using \(trackpad?.detail ?? "Trackpad")"
-    }
-
-    var trackpad: DeviceStatus? {
-        status?.devices.first { $0.kind == .trackpad }
+        return "Using \(status?.devices.first { $0.kind == .trackpad }?.detail ?? "Trackpad")"
     }
 
     func start() async {
-        await player.setPaused(paused)
         await refresh()
         for await _ in monitor.changes {
             await refresh()
@@ -37,9 +32,5 @@ final class Haptics {
         paused.toggle()
         UserDefaults.standard.set(paused, forKey: "paused")
         Task { [paused] in await player.setPaused(paused) }
-    }
-
-    func test(_ kind: DeviceKind) {
-        Task { _ = await player.test(on: kind) }
     }
 }

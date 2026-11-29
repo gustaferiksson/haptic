@@ -34,11 +34,12 @@ actor Player {
     private let mouse: any HapticBackend
     private let trackpad: any HapticBackend
     private let devices: @Sendable () -> Devices
-    private var paused = false
+    private var paused: Bool
     private var lanes: [DeviceKind: Lane] = [:]
 
-    init(version: String, mouse: any HapticBackend, trackpad: any HapticBackend, devices: @escaping @Sendable () -> Devices) {
+    init(version: String, paused: Bool = false, mouse: any HapticBackend, trackpad: any HapticBackend, devices: @escaping @Sendable () -> Devices) {
         self.version = version
+        self.paused = paused
         self.mouse = mouse
         self.trackpad = trackpad
         self.devices = devices
@@ -50,14 +51,10 @@ actor Player {
 
     func play(_ haptic: Haptic, on device: DeviceKind?) async -> Response {
         guard !paused else { return Response(ok: false, error: .paused) }
-        return await route(haptic, on: device)
+        return await playIgnoringPause(haptic, on: device)
     }
 
-    func test(on kind: DeviceKind) async -> Response {
-        await route(.click, on: kind)
-    }
-
-    private func route(_ haptic: Haptic, on device: DeviceKind?) async -> Response {
+    func playIgnoringPause(_ haptic: Haptic, on device: DeviceKind?) async -> Response {
         let devices = devices()
         var reasons: [String] = []
         for kind in DeviceKind.allCases where device == nil || device == kind {

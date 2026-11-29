@@ -8,6 +8,7 @@ let mouse = MouseBackend(socketPath: bridgeSocketPath)
 
 let player = Player(
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
+    paused: UserDefaults.standard.bool(forKey: "paused"),
     mouse: mouse,
     trackpad: TrackpadBackend(),
     devices: { monitor.devices }

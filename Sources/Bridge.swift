@@ -22,7 +22,7 @@ final class Bridge {
     var canConnect = Bundle.main.bundlePath.hasPrefix("/Applications/")
 
     private let mouse: MouseBackend
-    private let bundled = Bundle.main.bundleURL.appending(path: "Contents/Resources/HapticBridge/").path
+    private let bundled = Bundle.main.bundlePath + "/Contents/Resources/HapticBridge/"
     private var reloadedForVersion = false
     private var refreshing = false
     private var observation: NSKeyValueObservation?
@@ -46,8 +46,9 @@ final class Bridge {
         while !Task.isCancelled {
             await refresh()
             await onRefresh()
-            try? await Task.sleep(for: .seconds(delay))
-            delay = state == .ready ? 30 : min(delay * 2, 30)
+            let ready = state == .ready
+            try? await Task.sleep(for: .seconds(ready ? 30 : delay))
+            delay = ready ? 1 : min(delay * 2, 30)
         }
     }
 
@@ -64,15 +65,19 @@ final class Bridge {
         guard serviceRunning else { return state = .serviceNotRunning }
         guard linked else { return state = .notInstalled }
         guard let version else {
-            if state != .didNotLoad { await reload() }
-            return
+            guard state != .didNotLoad else { return }
+            state = .starting
+            if await answersWithinFiveSeconds() { return state = .ready }
+            return await reload()
         }
         state = .ready
         guard !reloadedForVersion, let bundledVersion, version != bundledVersion else { return }
 
         Logger(subsystem: "dev.gustaf.Haptic", category: "bridge").info("bridge \(version, privacy: .public) differs from bundled \(bundledVersion, privacy: .public), reloading")
         reloadedForVersion = true
-        await openReloadLink()
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        _ = try? await NSWorkspace.shared.open(URL(string: "loupedeck:plugin/HapticBridge/reload")!, configuration: configuration)
     }
 
     func connect() async {
@@ -92,23 +97,23 @@ final class Bridge {
 
     func reload() async {
         state = .starting
-        await openReloadLink()
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = false
+        _ = try? await NSWorkspace.shared.open(URL(string: "loupedeck:plugin/HapticBridge/reload")!, configuration: configuration)
+        state = await answersWithinFiveSeconds() ? .ready : .didNotLoad
+    }
+
+    private func answersWithinFiveSeconds() async -> Bool {
         for _ in 0..<20 {
             try? await Task.sleep(for: .milliseconds(250))
-            if await mouse.version() != nil { return state = .ready }
+            if await mouse.version() != nil { return true }
         }
-        state = .didNotLoad
+        return false
     }
 
     private var bundledVersion: String? {
         let package = URL(filePath: bundled).appending(path: "metadata/LoupedeckPackage.yaml")
         guard let yaml = try? String(contentsOf: package, encoding: .utf8) else { return nil }
         return yaml.split(separator: "\n").first { $0.hasPrefix("version: ") }.map { String($0.dropFirst("version: ".count)) }
-    }
-
-    private func openReloadLink() async {
-        let configuration = NSWorkspace.OpenConfiguration()
-        configuration.activates = false
-        _ = try? await NSWorkspace.shared.open(URL(string: "loupedeck:plugin/HapticBridge/reload")!, configuration: configuration)
     }
 }
