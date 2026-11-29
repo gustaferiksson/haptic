@@ -6,6 +6,8 @@ let monitor = DeviceMonitor()
 
 let mouse = MouseBackend(socketPath: bridgeSocketPath)
 
+let servesAgent = ProcessInfo.processInfo.environment["XPC_SERVICE_NAME"] == agentLabel || ProcessInfo.processInfo.environment["HAPTIC_SUPPORT_DIR"] != nil
+
 let player = Player(
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
     paused: UserDefaults.standard.bool(forKey: "paused"),
@@ -30,8 +32,7 @@ enum Main {
         #endif
 
         if CommandLine.arguments.contains(startAgentArgument) { handOff(launchedBy: .cli) }
-        let environment = ProcessInfo.processInfo.environment
-        guard environment["XPC_SERVICE_NAME"] == agentLabel || environment["HAPTIC_SUPPORT_DIR"] != nil else { handOff(launchedBy: .user) }
+        guard servesAgent else { handOffLaunch() }
 
         if let live = try? connectUnixSocket(path: controlSocketPath, timeout: 1) {
             close(live)
@@ -53,6 +54,14 @@ enum Main {
     private static func handOff(launchedBy launcher: Launcher) -> Never {
         Task { exit(await startAgent(launchedBy: launcher)) }
         dispatchMain()
+    }
+
+    @MainActor
+    private static func handOffLaunch() -> Never {
+        let delegate = LaunchDelegate()
+        NSApplication.shared.delegate = delegate
+        withExtendedLifetime(delegate) { NSApp.run() }
+        exit(0)
     }
 
     @MainActor

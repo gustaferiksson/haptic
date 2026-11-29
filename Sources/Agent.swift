@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import HapticCore
 import ServiceManagement
 import os
@@ -37,6 +37,28 @@ func startAgent(launchedBy launcher: Launcher) async -> Int32 {
         _ = try? sendControlRequest(Request(cmd: .settings))
     }
     return 0
+}
+
+// A copy LaunchServices started for a URL or an intent forwards it through the CLI and stays quiet; a user's launch opens Settings in the agent.
+@MainActor
+final class LaunchDelegate: NSObject, NSApplicationDelegate {
+    private var openedURL = false
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        openedURL = true
+        urls.forEach(playURL)
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool != false, !openedURL else {
+            Task {
+                try? await Task.sleep(for: .seconds(10))
+                exit(0)
+            }
+            return
+        }
+        Task { exit(await startAgent(launchedBy: .user)) }
+    }
 }
 
 @MainActor

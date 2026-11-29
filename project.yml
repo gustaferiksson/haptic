@@ -59,6 +59,9 @@ targets:
         LSMinimumSystemVersion: "26.0"
         LSUIElement: true
         NSHumanReadableCopyright: "Haptic"
+        CFBundleURLTypes:
+          - CFBundleURLName: dev.gustaf.Haptic
+            CFBundleURLSchemes: [haptic]
     scheme:
       testTargets:
         - HapticTests

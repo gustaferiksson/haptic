@@ -16,6 +16,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Task { [haptics] in await bridge.watch { await haptics.refresh() } }
     }
 
+    func application(_ application: NSApplication, open urls: [URL]) {
+        urls.forEach(playURL)
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         showSettingsWindow()
         return true
