@@ -146,6 +146,15 @@ final class ControlTests {
         #expect(result.err.isEmpty)
     }
 
+    @Test func resumingTapsOnceAndPausingIsSilent() async throws {
+        await player.setPaused(true)
+        await player.setPaused(false)
+        await player.setPaused(false)
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(await mouse.played == [.tap])
+    }
+
     @Test func pausedPlaysNothingAndExitsZero() async throws {
         await player.setPaused(true)
 

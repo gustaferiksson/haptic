@@ -45,8 +45,12 @@ actor Player {
         self.devices = devices
     }
 
-    func setPaused(_ paused: Bool) {
+    func setPaused(_ paused: Bool) async {
+        let resumed = self.paused && !paused
         self.paused = paused
+        guard resumed else { return }
+
+        _ = await playIgnoringPause(.tap, on: nil)
     }
 
     func play(_ haptic: Haptic, on device: DeviceKind?) async -> Response {

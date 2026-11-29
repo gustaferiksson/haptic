@@ -222,7 +222,7 @@ Quit Haptic                   ⌘Q
 
 Haptics row: the menu bar symbol in an accent-coloured circle (grey while paused), subtitle "On · MX Master 4", "On · Built-in Trackpad", "On · Magic Trackpad", "On · No haptic device" or "Paused". When something needs fixing, a second badge row says what ("Allow Haptic in the Background" while the agent needs approval; once the link exists, the mouse's §5 states such as "Logi Options+ Isn't Running") and opens Settings. A trackpad-only user, who never connects the bridge, never sees the mouse ones. No test or device items: Settings has Test, and routing is automatic.
 
-**Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Paused". It persists until resumed. It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
+**Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Paused". It persists until resumed, and resuming plays one `tap` on the current device as confirmation (pausing plays nothing). It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
 
 ### Settings (one window titled "Haptic Settings", about 480 pt wide)
 
