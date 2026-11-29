@@ -1,0 +1,415 @@
+# Haptic: plan and flow spec
+
+Haptic is a menu bar app that turns events on the Mac into a tap you feel: on an MX Master 4 when it's connected, otherwise on the trackpad. Anything can ask for one: a CLI, a URL, Shortcuts, Claude Code hooks, and a short list of built-in system triggers.
+
+Guiding rule: **keep it simple, like Apple would have.** It works with zero configuration, picks the device itself, and keeps the UI as small as a first-party utility pane. Advanced control lives in the CLI, URL scheme and Shortcuts, never in Settings.
+
+- Runs as a launchd agent the app registers itself (§1, Background agent): launchd starts it on the first request and after a crash, and the same process shows the menu bar item.
+- macOS 26+ only, SwiftUI, Liquid Glass through system components only, no third-party packages. Not sandboxed (MultitouchSupport, IOKit, Logi Plugin Service paths, ~/.claude writes). Hardened runtime.
+- Team 82K3YC8HVF, bundle `dev.gustaf.Haptic`, CLI `dev.gustaf.Haptic.cli`. XcodeGen, `build.sh`, `notarize.sh`, rinse's `AppUpdater`, GitHub Releases + cask (rinse's pipeline, §11).
+- No App Group: nothing crosses a sandbox (the CLI talks over a socket, App Intents run in the app), so ad hoc local builds work fully, unlike rinse.
+- .NET exists only as the bridge plugin, built only inside Apple `container` from `mcr.microsoft.com/dotnet/sdk:10.0`. Nothing .NET is installed on the Mac.
+- Sizes, padding and radii are multiples of 4 pt.
+
+Evidence tags used below: **verified** (read in the macOS 27.2 SDK headers, on this Mac, or proven by the spike), **third-party** (someone else's code or probe), **unverified** (needs a spike, listed in §14).
+
+## 1. Architecture
+
+```
+haptic CLI ─┐
+haptic://  ─┤                         ┌─ MouseBackend ── bridge.sock ── HapticBridge (C#, in Logi Plugin Service) ── MX Master 4
+App Intents ┼─> Haptic.app: Player ───┤
+Claude hooks┤   (route, rate limit)   └─ TrackpadBackend ── MultitouchSupport MTActuator
+Triggers   ─┘
+```
+
+| Part | One sentence |
+|---|---|
+| `Haptic.app` | Owns routing, rate limiting, device state, triggers and every UI surface |
+| `Player` (actor) | Turns one request (haptic name + optional device) into plays on backends, through the router and the limiter |
+| `HapticBackend` | The protocol each device family implements: its devices with availability, and `play(_:)` |
+| `MouseBackend` | Sends a Logitech waveform name over `bridge.sock` to the bridge plugin |
+| `TrackpadBackend` | Plays pulse sequences through the private `MTActuator` API (`CreateFromDeviceID`, `Open`, `Actuate`, `Close`, all exported here, verified) |
+| `DeviceMonitor` | Publishes mouse presence, trackpads and lid state from IOKit notifications |
+| `ControlServer` | Serves the CLI on `haptic.sock`, the listening socket launchd hands it |
+| `haptic` CLI | Parses arguments, sends one request (connecting starts the app through launchd), prints the answer |
+| `HapticBridge` | A minimal C# Logi Actions plugin that raises one plugin event per waveform name it reads |
+| `HapticCore` (local Swift package) | Pure logic shared by app and CLI: vocabulary, wire protocol, router, limiter, ordered JSON + Claude hooks merge |
+
+**Socket ownership.** Both sockets live in `~/Library/Application Support/Haptic/` (directory 0700, sockets 0600, same pattern as the spike).
+
+| Socket | Server | Client | Why |
+|---|---|---|---|
+| `haptic.sock` | launchd creates and holds it (the agent's `Sockets` key); Haptic.app accepts on it | `haptic` CLI only | One owner for routing and rate limiting. The CLI never talks to the plugin |
+| `bridge.sock` | HapticBridge (inside Logi Plugin Service) | Haptic.app only, one persistent connection | Keeps the plugin a dumb server, as in the spike. The app reconnects with backoff (1 s to 30 s) and immediately when `com.logi.pluginservice` appears in `NSWorkspace.runningApplications` (KVO, verified in the header). Not `didLaunchApplicationNotification`: the service is `LSUIElement` (verified) and Apple's docs say those launches aren't posted |
+
+Any process running as the user can reach both sockets; that's the same trust boundary as the user's own shell, and the worst it can do is buzz. Only the copy launchd started serves `haptic.sock`; any other copy (Finder, Spotlight, `open`, a dev build beside the installed one) never binds it (see below).
+
+**Background agent.** Haptic is a launchd agent, registered by the app itself with `SMAppService.agent(plistName: "dev.gustaf.Haptic.agent.plist")`. The plist ships in `Contents/Library/LaunchAgents/`:
+
+| Key | Value | Why |
+|---|---|---|
+| `Label` | `dev.gustaf.Haptic.agent` | |
+| `BundleProgram` | `Contents/MacOS/Haptic` | The app itself is the agent: one process serves the sockets and shows the `MenuBarExtra` |
+| `Sockets` | `Control`: `SockPathName` = the `haptic.sock` path, `SockPathMode` 384 (0600) | Socket activation: launchd listens from login on, and the first connection (CLI, Claude hook) starts Haptic, which takes the listener with `launch_activate_socket("Control")` |
+| `RunAtLoad` | true | Running from login, so the menu bar item and built-in triggers are there without a first request |
+| `KeepAlive` | `Crashed`: true | Restarted after a crash, never after Quit (exit 0) |
+| `LimitLoadToSessionType` | `Aqua` | It shows UI |
+
+- **Registration.** A copy that `launch_activate_socket` refuses (launched by Finder, Spotlight, `open`, LaunchServices) wasn't started by launchd. It creates the support directory (0700, before registering: launchd binds the socket when the job loads), calls `register()` when the agent isn't `.enabled` or this build hasn't registered yet, connects to `haptic.sock` so launchd starts the agent (which applies the first-launch rule, §6), and exits. Registration makes macOS post its "Background Items Added" notification and lists Haptic under System Settings › General › Login Items & Extensions › Allow in the Background.
+- **Requires approval.** If the user turned Haptic off there, `status` is `.requiresApproval` and launchd won't start it: the launched copy opens `SMAppService.openSystemSettingsLoginItems()` and exits. Requests then fail like an unreachable app.
+- **After an update.** amped found that after an update `SMAppService` still reports `.enabled` but launchd refuses to spawn the new executable until the app registers again, and that `register()` alone resubmits the job (unregister then register left it unregistered); see `HelperClient.swift` in amped. So the launched copy stores the build it registered and calls `register()` again when `CFBundleVersion` differs. The updater's relaunch goes through LaunchServices and hits this path.
+- **Quit** is temporary: the process exits 0, launchd keeps the socket and the next request starts Haptic again. Pause Haptics (§6) is the off switch. Quit never deletes `haptic.sock`, which belongs to launchd.
+- **Tests and `swift run`** bypass launchd: with `HAPTIC_SUPPORT_DIR` set, `ControlServer` binds its own socket there.
+- One registration per user: a dev build that registers takes the label over from the installed copy until the installed copy registers again.
+
+**Backend protocol** (one Swift type per device family; a new source is one new type plus one column in the vocabulary table, §3):
+
+```swift
+protocol HapticBackend: AnyObject, Sendable {
+    var kind: DeviceKind { get }            // .mouse, .trackpad; later .controller
+    var devices: [HapticDevice] { get }     // name, kind, availability(reason)
+    func play(_ haptic: Haptic) async throws
+}
+```
+
+## 2. Routing
+
+Automatic, no device picker in normal use. This replaces any "last touched" idea.
+
+| Request | Plays on |
+|---|---|
+| No device given (default) | The MX Master 4 if it's available; otherwise every available trackpad; otherwise nothing, and the request answers `no_device` |
+| `mouse` / `trackpad` | Only that kind (all available trackpads for `trackpad`). Unavailable answers `no_device` with the reason; never a silent fallback to the other kind |
+
+- **Mouse available** = bridge answered `hello` **and** the mouse-connected signal is true (§4).
+- **Trackpads available** = every `AppleMultitouchDevice` with `ActuationSupported = Yes`, minus the built-in one (`MT Built-In = Yes`) while the lid is closed. External Magic Trackpads stay available in clamshell. The built-in is excluded even for an explicit `trackpad` request: nobody can touch it. Both properties are verified on this Mac's built-in trackpad; a Magic Trackpad's properties are unverified (none present).
+- **Lid state**: `AppleClamshellState` on `IOPMrootDomain` (`kAppleClamshellStateKey`, IOPM.h, verified; it reads `Yes` on this Mac right now), refreshed on `kIOPMMessageClamshellStateChange` via `IOServiceAddInterestNotification` (bit `kClamshellStateBit`, IOPM.h, verified).
+- Two trackpads available (lid open plus a Magic Trackpad): play on both. Haptic can't know which one a finger is on, and a trackpad pulse is felt only with a finger resting on it.
+- Paused (§6): every request answers `paused` and plays nothing, whatever sent it. Only Settings' Test buttons still play, because they are an explicit action.
+
+**Rate limiting** (per physical device, in `Player`):
+
+- One haptic plays at a time. While one plays, at most one request waits; a newer one replaces it (latest wins, amped's `LatestWinsQueue` precedent).
+- The same haptic within 500 ms of itself collapses into one, so parallel Claude sessions or a trigger storm feel like one event.
+- Mouse: at least 150 ms between starts (jthaller's unmeasured default) **plus** the waveform's felt length. Both numbers come from the layer 0 measurement; until then use 150 ms and 600 ms.
+- Trackpad: the sequence's own length, with at least 90 ms between pulses (third-party probe; tuned in layer 2).
+
+## 3. Haptic vocabulary
+
+One semantic vocabulary, the only names any surface accepts. Each name maps to one fixed Logitech waveform and one trackpad pulse sequence. Strength is never Haptic's: Logi Options+ owns the mouse's (a global slider, no API), and the trackpad's comes from the system. The actuation plist scales every pulse by Light/Medium/Firm multipliers (verified); that these follow System Settings › Trackpad › Click is inferred from the names (unverified, check in layer 2).
+
+| Name | Means | Mouse waveform | Trackpad sequence (IDs, ms gaps) |
+|---|---|---|---|
+| `tap` | Lightest acknowledgement | `subtle_collision` | 1 |
+| `click` | A discrete step happened | `sharp_state_change` | 6 |
+| `bump` | Something went away | `damp_collision` | 5 |
+| `notify` | Something arrived | `happy_alert` | 1, 100, 5 |
+| `attention` | Waiting for you | `knock` | 6, 180, 6 |
+| `success` | Finished | `completed` | 5, 120, 6 |
+| `failure` | Failed | `angry_alert` | 6, 90, 6, 90, 6 |
+| `warning` | Needs care soon | `mad` | 16, 90, 16, 90, 16 |
+| `ring` | Keeps going (long) | `ringing` | 16 × 6, 90 apart |
+| `celebrate` | Something good and big | `firework` | 2, 90, 2, 90, 2, 150, 6 |
+
+The 10 plain names are final. Unused Logitech waveforms: `damp_state_change`, `sharp_collision`, `square`, `wave`, `jingle`; no surface reaches them in v1. The bridge still registers all 15, so adding a name later needs no plugin change.
+
+**Trackpad primitives**, from the `__tpad_act_plist` embedded in this Mac's MultitouchSupport (dumped with `dyld_info -section_bytes __TEXT __tpad_act_plist`, verified). Every actuator profile defines IDs 1 to 6, 15 and 16, and the pairs are identical:
+
+| ID | Profile (typical actuator) | Expected feel |
+|---|---|---|
+| 1 (= 3) | Gaussian pulse, amplitude about 20, 7 ms | Light tick |
+| 2 (= 4) | Amplitude about 35 plus short sine tones | Click with a "voice" (Force Click) |
+| 5 | Amplitude about 23 | Medium tap |
+| 6 | Amplitude about 48 plus a tone | Strongest tap |
+| 15 (= 16) | No pulse, a 6 ms low sine (60 to 100 Hz) | Soft low thud |
+
+So the trackpad has about 5 distinct single pulses against the mouse's 15 waveforms; richer meanings are sequences. "Distinct" is inferred from the plist and third-party reports, **not felt yet**: one probe felt ID 6 and 16 but not 15 (with non-zero extra arguments), and another uses 6 as its default. Always call `MTActuatorActuate(actuator, id, 0, 0, 0)`. Layer 2 starts with a feel pass and rewrites this table.
+
+**No public fallback.** If MultitouchSupport's symbols fail to load, trackpads are unavailable ("Trackpad haptics aren't available on this version of macOS."). `NSHapticFeedbackManager` was considered and cut: a third-party probe found it drops taps under 400 ms apart and may be ignored while the app isn't active, which a menu bar app never is.
+
+## 4. Mouse presence
+
+The Logi Plugin Service state file reports `connectedDevices: []` even while haptics work, and `RaiseEvent` succeeds with no mouse, so Haptic never reads either for presence.
+
+| Connection | Signal | Status |
+|---|---|---|
+| Bluetooth | An `IOHIDDevice` with VendorID 0x046D and ProductID 0xB042 (MX Master 4) or 0xB048 (MX Master 4 for Business), read from the IORegistry without opening it (no Input Monitoring), with arrival and removal via `IOServiceAddMatchingNotification` | IDs from Options+'s own device catalog; no Bluetooth MX Master on this Mac to confirm. Whether a sleeping mouse stays in the IORegistry is layer 0 |
+| Logi Bolt | Only the receiver is visible: "USB Receiver", 0x046D/0xC548. The paired mouse is behind it, so presence of the receiver doesn't prove the mouse is on. A Unifying receiver (0x046D/0xC52B, also plugged in here) can't pair an MX Master 4 and never counts | **Decided for v1:** a Bolt receiver (0xC548) present counts as "mouse connected". A HID++ query on the receiver's vendor interface (usage page 0xFF00) for the paired mouse's online state, without Input Monitoring and alongside Options+, is a later improvement, not v1 |
+
+The heuristic fits the common case (receiver in the dock, lid closed) and fails only when the receiver is plugged in and the mouse is off, where the buzz is lost instead of going to the trackpad. `haptic play x --device trackpad` remains the override.
+
+## 5. Bridge plugin
+
+**What it is.** The spike, renamed and tightened: `name: HapticBridge` (the Marketplace rules ban names ending in "Plugin" and containing "Logi"), `displayName: Haptic`, `HasNoApplication`, `UsesApplicationApiOnly`, `pluginCapabilities: [HasHapticMapping]`, 15 events each mapped to the same-named waveform under `DEFAULT` (so future Logitech haptic devices get them without a change).
+
+**Protocol** on `bridge.sock`, one line per message, many messages per connection (the spike handled one per connection):
+
+```
+→ hello              ← ok HapticBridge 0.1.0
+→ knock              ← ok
+→ nope               ← error: unknown waveform 'nope'
+```
+
+The bridge knows nothing about the vocabulary, routing or rate limits.
+
+**Install path.** Three options:
+
+| Option | Install | Update | Uninstall | Evidence |
+|---|---|---|---|---|
+| **A. `.link` into the app bundle** (recommended) | App writes `Plugins/HapticBridge.link` containing `/Applications/Haptic.app/Contents/Resources/HapticBridge/`, then opens `loupedeck:plugin/HapticBridge/reload` | Automatic: the plugin ships inside the app. After an update swaps the bundle, the next launch sees `hello` report an old version and opens the reload link | The cask's `uninstall delete:` removes the link; the service drops the plugin at its next restart. No Remove button (decided); the README gives the one `rm` for drag-to-Trash users | Proven by the spike on Logi Plugin Service 6.4.3 (loaded from a `.link`). Whether developer mode was involved is unknown: `logiplugintool devmode` was never run and `LoupedeckSettings.ini` has no such key, but its state wasn't checked (layer 0). Logitech documents `.link` as the development mechanism, not for end users |
+| B. Bundled `.lplug4`, opened once | `open Haptic.lplug4`; Options+ shows its install UI | A new install prompt every time the plugin changes, and the plugin can drift from the app version | Through Options+ only | Logitech's documented user path; prompt wording and any "unverified plugin" warning unverified |
+| C. App copies the plugin folder into `Plugins/HapticBridge/` | Silent copy plus reload | Copy on version mismatch | Delete folder | Mirrors what the installer extracts, but skips the installer itself; unverified |
+
+Choose A: no extra dialogs, the bridge always matches the app, and it's proven. Its costs:
+
+- **Path stability.** Install only when Haptic runs from `/Applications`. Translocated or elsewhere: the button reads "Move Haptic to Applications First". On every launch, rewrite a link that points somewhere else.
+- **Dangling link** after the app is trashed without the cask: the Logi Plugin Service then fails to load one plugin at startup. Behaviour unverified (layer 3 test: point a link at a missing folder and restart the service).
+- **Swap under a loaded DLL**: rinse's updater swap script (`mv` target to backup, `mv` staged to target, `rm -rf` backup, verified) unlinks the old DLL while the service has it loaded. An unlinked file stays readable to the process that holds it, so the old bridge keeps working until the reload; whether the service re-reads it lazily is unverified (layer 3: update with the bridge loaded).
+- Fallback to B if a future Logi Plugin Service stops honouring links.
+- Cleanup: the spike's live `HapticSpike.link` points into a scratchpad a reboot can clear. Layer 0 removes it once its measurements are done; Connect also deletes it if present.
+
+**States** (shown in Settings › Devices, highest first). Once the link exists, the menu's problem line (§6) also shows the first three failing states and "Bridge didn't load"; "Bridge not installed", "Bridge outdated" and "Mouse not connected" never reach the menu:
+
+| State | Detected by | Shown | Action |
+|---|---|---|---|
+| Options+ not installed | No `/Applications/Utilities/LogiPluginService.app` | "Logi Options+ isn't installed." | Get Logi Options+… (opens logitech.com) |
+| Plugin service not running | No running `com.logi.pluginservice` | "Logi Options+ isn't running." | Open Logi Options+ |
+| Bridge not installed | No `HapticBridge.link` | "Connect Haptic to Logi Options+ to use your mouse." | Connect… (alert explains what's written where) |
+| Bridge didn't load | Link present, no `hello` 5 s after reload | "The Logi Options+ bridge didn't start." | Try Again, Show Log (`Logs/plugin_logs/HapticBridge.log`) |
+| Bridge outdated | `hello` version differs from the bundled one | Nothing | Reload silently |
+| Mouse not connected | §4 signal false | "MX Master 4 isn't connected. Haptics play on the trackpad." | None |
+| Ready | All of the above pass | "Ready" | Test |
+
+Options+ may also hide per-plugin haptics or set strength to Off; Haptic can't see either. The Test button's footer says: "Didn't feel it? Check Logi Options+ › MX Master 4 › Haptic Feedback."
+
+## 6. Surfaces
+
+| Surface | What it is |
+|---|---|
+| Menu bar | `MenuBarExtra`, `.menu` style, SF Symbol only |
+| Menu | Plain items only (below) |
+| Settings | One window, one grouped `Form`, no tabs |
+| Claude Code sheet | The settings.json diff and Install/Remove confirmation |
+| System prompts | Calendar full access, only when its trigger is turned on. Nothing else: no Input Monitoring, Accessibility or Bluetooth |
+
+No onboarding window, no notifications, no Dock icon (`LSUIElement`). First launch by the user opens Settings once, where the Devices section is the setup. Reopening the app (Finder, Spotlight) opens Settings, using rinse's app-menu workaround and its activation policy switch while Settings is open.
+
+**Divergence from rinse and tape:** both use `NSStatusItem` + `NSMenu` because their menus need custom rows (tape's `flow.md` §4). Haptic's menu has only plain items, so `MenuBarExtra` and pure SwiftUI hold.
+
+### Menu bar icon
+
+One SF Symbol, template, in the system extras' weight. Paused swaps to a slashed or dimmed variant. Candidates to render and pick from (§14): `hand.tap`, `waveform.path`, `dot.radiowaves.left.and.right`. Accessibility label "Haptic" / "Haptic, paused".
+
+### Menu
+
+```
+Using MX Master 4                 disabled status line
+Pause Haptics                     Resume Haptics while paused
+──
+Install Haptic 0.x and Relaunch   only when an update is staged
+Settings…                     ⌘,
+Quit Haptic                   ⌘Q
+```
+
+Status line: "Using MX Master 4", "Using Trackpad", "Using Magic Trackpad" or "No haptic device". When the mouse needs fixing (§5 states), an enabled second line says what ("Logi Options+ Isn't Running…") and opens Settings. A trackpad-only user, who never connects the bridge, never sees it. No test or device items: Settings has Test, and routing is automatic.
+
+**Pause Haptics** is the in-the-moment silence (meetings). Its label changes to Resume Haptics instead of a checkmark (HIG, changeable menu labels). It persists until resumed. It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
+
+### Settings (one window titled "Haptic Settings", about 480 pt wide)
+
+**Devices**
+
+| Row | Content |
+|---|---|
+| MX Master 4 | State text from §5, its action button, Test |
+| Trackpad | "Built-in Trackpad" / "Magic Trackpad" / both, "Unavailable while the lid is closed" when that's why, Test. No actuating trackpad at all: "No Force Touch trackpad", no Test |
+| Footer | "Haptic plays on your mouse when it's connected, otherwise on your trackpad. Strength follows Logi Options+ and Trackpad settings." |
+
+Test plays `click` on that device even when paused or not the current target.
+
+**Triggers**: one toggle per row of §10, labelled as in its first column. No haptic names, waveform or device pickers. A trigger whose hardware is absent (battery on a desktop) is hidden. Calendar off with access denied shows "Calendar access is off." with Open System Settings….
+
+**Claude Code**: one row, "Feel it when Claude Code needs you or finishes." with Set Up… / Remove… and a state: Not set up, Set up, Needs update (Haptic's handlers in the file differ from what this version would write: app moved or command shape changed). The button opens the diff sheet (§8). Hidden entirely when `~/.claude` doesn't exist.
+
+**General**: a "Haptic needs to run in the background." row with Open System Settings… (`SMAppService.openSystemSettingsLoginItems()`), shown only while the agent is `.requiresApproval`, Updates (rinse's section), and a footer line with version and the CLI path (`/Applications/Haptic.app/Contents/Helpers/haptic`, Copy).
+
+Cut on purpose: default device, per-trigger waveform, intensity, rate limit, socket paths, a "show menu bar icon" switch (the icon is the only always-visible state), an About tab.
+
+There is no Open at login setting. The agent (§1) replaces it: launchd starts Haptic at login (`RunAtLoad`), and after a Quit the next request starts it again. Haptic's only background entry is under Login Items & Extensions › Allow in the Background.
+
+### Launch and quit
+
+| Case | Behaviour |
+|---|---|
+| User launches the app, agent not running | The launched copy registers if needed, wakes the agent through `haptic.sock` with a request that says a user launched it, and exits (§1). The agent opens Settings on the first such request, then records it; later ones show nothing |
+| User launches the app, agent running | LaunchServices reopens the running agent (unverified that it treats a launchd-spawned process as the running instance, §14): open Settings |
+| CLI or Claude hook | Connecting to `haptic.sock` starts the agent if needed. Never opens Settings and doesn't count as the first launch |
+| URL or Intent | Delivered to the running agent; when none runs, see §14 |
+| Quit | Stops triggers and closes `bridge.sock`; launchd keeps `haptic.sock`. The next CLI call, URL, Shortcut or Claude hook starts Haptic again; Pause is the way to stay silent |
+
+## 7. CLI
+
+Installed by the cask as `binary "#{appdir}/Haptic.app/Contents/Helpers/haptic"`. It lives in `Contents/Helpers`, not `Contents/MacOS`: on a case-insensitive volume `haptic` would collide with the app's `Haptic` executable.
+
+```
+haptic play <name> [--device mouse|trackpad] [--quiet]
+haptic list                      names and their meaning
+haptic status [--json]           version, paused, current target, bridge state, each device and why it is unavailable
+```
+
+- No device means automatic (§2). There is no `auto` value to type.
+- The CLI only connects: launchd starts Haptic on the connection and the CLI waits up to 5 s for the answer. It never launches the app itself. Agent not registered, needing approval, or the socket missing: "Haptic isn't running. Open Haptic once to set it up." and exit 1.
+- `HAPTIC_SUPPORT_DIR` (tests) points the CLI at another `haptic.sock`.
+- Trigger toggles have no CLI: they are Settings toggles.
+- Exit codes: 0 accepted or paused (paused prints a note to stderr), 1 no device or app unreachable (message on stderr), 64 usage error or unknown name (checked in the CLI against HapticCore).
+- `--quiet` prints nothing and always exits 0, even for no device, an unreachable app or a usage error. Claude hooks use it, so a closed lid with the mouse off never shows a hook error.
+- Wire format on `haptic.sock`: one JSON line each way, `{"v":1,"cmd":"play","haptic":"success","device":"mouse"}` → `{"ok":true,"played":["mouse"]}` or `{"ok":false,"error":"no_device","message":"MX Master 4 isn't connected."}` or `{"ok":false,"error":"paused"}`. The app answers when `Player` accepts the request, not after it plays, so the CLI never waits out a `ring`. A request collapsed into an identical one or replaced while waiting (§2) still answers `ok` with the devices it was routed to: the caller asked for a buzz and one was felt.
+
+## 8. Claude Code hooks
+
+Fixed mapping, matched by Claude Code itself (`matcher` on Notification types), one `haptic play` per entry, `async: true` so Claude never waits (in Claude Code's docs; no handler in this Mac's settings uses it yet, so layer 4 confirms it). Haptic doesn't parse hook stdin.
+
+| Event | Matcher | Haptic |
+|---|---|---|
+| `Notification` | `permission_prompt\|elicitation_dialog` | `attention` |
+| `Notification` | `idle_prompt` | `notify` |
+| `Stop` | (none) | `success` |
+| `StopFailure` | (none) | `failure` |
+
+Each handler: `{"type": "command", "command": "'/Applications/Haptic.app/Contents/Helpers/haptic' play attention --quiet 2>/dev/null; exit 0", "async": true}`. The redirect and `exit 0` keep a hook silent after Haptic is deleted without Remove; the path still matches step 3. `PermissionRequest` is left out so a permission prompt can't buzz twice (§14 Q8). Tool events are left out: they fire constantly.
+
+**Merge into `~/.claude/settings.json`** (user level only; the file already has hooks on 10 events here):
+
+1. Read the file. Missing: start from `{}`. Invalid JSON: refuse, say so, offer Reveal in Finder. Symlink: edit the target.
+2. Parse into an order-preserving JSON value (HapticCore), so untouched keys keep their order and formatting stays 2-space.
+3. Remove Haptic's own handlers: any handler whose `command` contains `/Haptic.app/Contents/Helpers/haptic`; drop a matcher group left empty by that. Never touch anything else.
+4. Install: append one matcher group per row above to each event's array.
+5. Show the sheet: a unified diff of before and after (monospaced, added lines green, removed red), with Install / Remove and Cancel.
+6. On confirm, re-read and compare a hash with step 1. Changed: recompute and show the sheet again. Unchanged: copy the original to `settings.json.haptic-backup` (one, overwritten), write to a temp file in the same folder and rename over.
+
+Remove is the same flow with step 4 skipped. "Needs update" is a reinstall. A cask uninstall leaves the hooks (silent, see above) and the backup file in `~/.claude`; only Remove takes them out, and `zap` never touches `~/.claude`.
+
+## 9. URL scheme and App Intents
+
+**URL** (`haptic://`, handled in the app delegate; never opens a window, invalid input is a logged no-op):
+
+```
+haptic://play/<name>[?device=mouse|trackpad]
+```
+
+Browsers ask before opening a custom scheme, and the worst a link can do is buzz.
+
+**App Intents** (in the app target):
+
+| Intent | Parameters | Notes |
+|---|---|---|
+| Play Haptic | Haptic (`AppEnum` of the 10 names), Device (optional: Mouse, Trackpad; empty means automatic) | `openAppWhenRun = false` |
+
+An `AppShortcutsProvider` exposes Play Haptic with one phrase. A Shortcuts automation (Focus, time, app, battery) running Play Haptic covers what the built-in triggers don't.
+
+## 10. Built-in triggers
+
+Toggles only, one per row (a display or power row covers connect and disconnect), fixed haptic each, debounced in the trigger (same event within 2 s fires once).
+
+| Trigger | API (verified in SDK headers) | Haptic | Default |
+|---|---|---|---|
+| Switching Spaces | `NSWorkspace.activeSpaceDidChangeNotification` (NSWorkspace.h, 10.6) | `click` | On |
+| Connecting a display | `CGDisplayRegisterReconfigurationCallback` with `kCGDisplayAddFlag` / `kCGDisplayRemoveFlag` (CGDisplayConfiguration.h) | `notify` / `bump` | On |
+| Connecting power | `kIOPSNotifyPowerSource` notify key + `IOPSGetProvidingPowerSourceType` (IOPowerSources.h) | `tap` / `bump` | On (laptops) |
+| Low battery | `kIOPSNotifyLowBattery` + `IOPSGetBatteryWarningLevel` (IOPowerSources.h) | `warning` | On (laptops) |
+| Calendar events starting | EventKit `requestFullAccessToEvents` (macOS 14) and `EKEventStoreChangedNotification`; a timer for the next start, replanned on store change, wake and day change. Skips all-day and declined events | `attention` | Off (needs Calendar access; asks when turned on) |
+
+Display callbacks also fire on sleep, wake and clamshell changes; the trigger ignores reconfigurations within 5 s of wake or a lid change. Calendar needs `NSCalendarsFullAccessUsageDescription` and, under hardened runtime, `com.apple.security.personal-information.calendars`.
+
+**Dropped:**
+
+| Asked for | Why dropped | Instead |
+|---|---|---|
+| Focus change | `INFocusStatusCenter` has only `focusStatus`, `authorizationStatus` and `requestAuthorization` and no change notification (header verified). It's built for communication apps deciding whether to notify; how changes would be delivered is unverified | A Shortcuts automation "When a Focus turns on" running Play Haptic |
+| Screenshot taken | No public API. `kMDItemIsScreenCapture` appears in no SDK header (grep verified); watching the save folder needs Desktop access and misses clipboard captures | Shortcuts "file added to folder" automation, if wanted |
+| Timer done | The Clock app's timers have no API, and the macOS SDK has no AlarmKit (verified) | `sleep 300; haptic play ring` |
+| Screen lock, other apps' notifications | Only undocumented distributed notifications or nothing | None |
+
+Shortcuts automations on the Mac arrived in macOS 26 (Focus, battery level, display, folder and app triggers per several reviews); confirm the exact trigger list in the Shortcuts app before the README relies on it.
+
+## 11. Project and build
+
+```
+haptic/
+  project.yml            Haptic (app) and haptic (tool) targets, xcodegen; amped/rinse layout
+  build.sh notarize.sh SHIPPING.md README.md LICENSE .env.example .gitignore
+  Packages/HapticCore/   pure logic + tests (tape's TapeCore pattern)
+  Sources/               the app
+  CLI/                   main.swift
+  Bridge/                src/ (C#), build.sh, dist/ (built output, see Q4)
+  Resources/             AppIcon.icon, Info.plist, Haptic.entitlements, dev.gustaf.Haptic.agent.plist
+  docs/                  flow.md (this plan, once agreed), RELEASING.md
+  .github/workflows/     ci.yml, release.yml, label-external.yml (rinse copies)
+```
+
+- The `haptic` tool target is copied into `Contents/Helpers` (XcodeGen `copy: destination: wrapper, subpath: Contents/Helpers`, signed by its own target as amped does with its helper).
+- A post-build script copies `Resources/dev.gustaf.Haptic.agent.plist` into `Contents/Library/LaunchAgents/` (amped's LaunchDaemons embed step).
+- A post-build script copies `Bridge/dist/` (the plugin's `bin/`, `metadata/`, `events/`) into `Contents/Resources/HapticBridge/`. Xcode never runs `container`. DLLs aren't Mach-O, so notarization ignores them; codesign seals them as resources.
+- `MultitouchSupport` is loaded with `dlopen` + `dlsym` (Apple-signed system library, allowed under hardened runtime), so a missing symbol makes trackpads unavailable instead of crashing at launch.
+- Release: rinse's `release.yml` calling `gustaferiksson/macos-release` (pinned SHA), `name: Haptic`, cask `haptic` with the `binary` stanza and `uninstall delete:` for `~/Library/Application Support/Logi/LogiPluginService/Plugins/HapticBridge.link`, `zap` for `~/Library/Application Support/Haptic` and preferences.
+- Icon: an `.icon` like rinse, in graphite (decided; clear of the hues the other apps own).
+
+**`Bridge/build.sh`:**
+
+```sh
+container run --rm \
+  --volume "$PWD/Bridge:/work" \
+  --volume "$PWD/.build/nuget:/root/.nuget/packages" \
+  --workdir /work/src \
+  mcr.microsoft.com/dotnet/sdk:10.0 \
+  sh -c 'dotnet build -c Release \
+    && dotnet tool install --tool-path /tmp/t LogiPluginTool --version 6.4.2.3599 \
+    && /tmp/t/logiplugintool pack ../bin/Release /tmp/HapticBridge.lplug4 \
+    && /tmp/t/logiplugintool verify /tmp/HapticBridge.lplug4'
+rsync -a --delete Bridge/bin/Release/ Bridge/dist/
+```
+
+The csproj keeps the spike's shape (`LogiPluginApi` 6.4.2.3567 with `ExcludeAssets="runtime"`, net10.0, `Deterministic`) and has no template PostBuild (it would write a `.link` and run `open` inside Linux). `pack` + `verify` are a lint; the `.lplug4` is kept only if option B is ever needed. Top-level `build.sh` runs `Bridge/build.sh` only when `Bridge/src` is newer than `Bridge/dist`.
+
+## 12. Build and test plan, in layers
+
+Each layer works end to end before the next starts. Tests sit where modules meet; the Claude settings merge also gets unit tests (data integrity).
+
+| Layer | Builds | Done when |
+|---|---|---|
+| 0. Measure (spike) | Nothing new. `rate.sh` at 50, 100, 150, 250 ms per waveform; each waveform's felt length; whether raises queue or drop; whether a raise reaches a sleeping mouse (Bluetooth and Bolt) and whether a sleeping Bluetooth mouse stays in the IORegistry; whether Options+ lists the events or can disable them; why the log says "30 events added" for 15; service restart behaviour; `logiplugintool devmode` state | Numbers recorded in `docs/flow.md` §2 and §3; spike link removed |
+| 1. CLI → app → mouse | First: prove socket activation for the `SMAppService` agent with `BundleProgram`. Then `HapticCore` (vocabulary, wire protocol), `HapticBridge` + `Bridge/build.sh`, app with `MenuBarExtra` running as the agent, `ControlServer`, `MouseBackend`, `Player` (mouse only), CLI `play`, `list` and `status`, bridge installed by hand via `.link` | `haptic play attention` buzzes the MX Master 4 from a cold start (launchd starts the app on the CLI's connection) |
+| 2. Trackpad and routing | `TrackpadBackend` (MTActuator), `DeviceMonitor` (HID, multitouch, clamshell), automatic routing and limiter. Feel pass over IDs 1 to 16 and the §3 sequences | Lid closed: plays on mouse; receiver unplugged + lid open: trackpad; `--device` overrides; table rewritten from the feel pass |
+| 3. Bridge lifecycle and Settings | Connect / reload / version check, the §5 state table, Settings window, menu, Test buttons, agent approval state, `-settingsSnapshot` render hook (tape's pattern) | Every §5 state reproduced and rendered; dangling-link behaviour known |
+| 4. Integrations | URL scheme, App Intents, Claude hooks installer and sheet, built-in triggers, Calendar permission flow | Each surface plays through the same `Player` path; first-launch rule holds for URL and Intent launches |
+| 5. Ship | Icon, updater, cask, CI, README | A tagged release installs via the cask and updates itself |
+
+**Behavioural tests** (`swift test --package-path Packages/HapticCore`, plus an app-level test target):
+
+- CLI ↔ app: run the built `haptic` against a `ControlServer` with fake backends in a temp support directory (`HAPTIC_SUPPORT_DIR`, test-only), assert what each fake received: routing table of §2 (mouse present or not, lid open or closed, explicit device), paused, `no_device` exit code, latest-wins under a burst of 20 requests.
+- App ↔ bridge: a fake `bridge.sock` server in the test asserts the lines `MouseBackend` sends, the `hello` version check, and reconnect after the server restarts.
+- Claude merge (unit, critical): fixtures shaped like the real file (other hooks on 10 events, unknown keys): install then remove returns the original bytes; reinstall is idempotent; foreign handlers and key order untouched; invalid JSON refused; file changed between diff and confirm triggers a new diff.
+- Each test lands in the layer that creates its seam: CLI ↔ app and app ↔ bridge in layer 1, the routing cases in layer 2, the Claude merge in layer 4.
+- The real bridge and real hardware are checked by hand (`buzz.sh`, Test buttons): felt output can't be asserted.
+
+## 13. Future backends
+
+Each is one new `HapticBackend` type plus one column in §3; none is v1.
+
+- **Game controllers**: `GCDeviceHaptics` → `CHHapticEngine` (verified in SDK headers), explicit `--device controller` only. Unverified which controllers expose localities on macOS and whether a background app may play.
+- **Other Logitech haptic devices** (MX Master 4 for Business 046d_b048, Spotlight 2 046d_b506 in Options+'s catalog): the bridge's `DEFAULT` mapping already covers them; only presence IDs are new.
+- **iPhone / Apple Watch: out of scope.** Neither plays haptics in the background without a push and a second product.
+
+## 14. Open questions and risks
+
+1. **Socket activation for an `SMAppService` agent** (layer 1, first step). That launchd starts `BundleProgram` on a connection to `SockPathName` and hands the listener over through `launch_activate_socket`, and whether `SockPathName` accepts a home-relative path (the plist is static, the support directory is per user).
+2. **Mouse timing unmeasured.** Minimum gap, per-waveform length, and whether `RaiseEvent` queues or drops (layer 0).
+3. **`.link` longevity.** Documented for development only; a Logi Plugin Service update could stop honouring it. Dangling-link behaviour after the app is trashed is unknown. Fallback: option B.
+4. **Bridge build in CI.** rinse's workflows run on the `xcode-27` runner label, and whether that runner can start Apple `container` (it needs virtualization) is unknown. Recommendation, which works either way: commit `Bridge/dist/` (a few files, tens of KB) built locally, and have an `ubuntu-latest` job rebuild it in the same `dotnet/sdk:10.0` image and fail if it differs. Alternative: that job uploads an artifact the release consumes, which needs a change to the shared `macos-release` workflow.
+5. **Trackpad feel unverified.** The ID table comes from the plist and third-party probes; with no public fallback, a macOS update that breaks MultitouchSupport leaves mouse-less users with nothing until Haptic is fixed.
+6. **Magic Trackpad.** None here to confirm `ActuationSupported`, `MT Built-In = No` and that `MTActuatorCreateFromDeviceID` drives it.
+7. **Private API.** MultitouchSupport can change in any macOS update; `dlsym` limits the damage to trackpads going unavailable.
+8. **Claude double fire.** Whether a permission prompt fires both `PermissionRequest` and `Notification` `permission_prompt`; the mapping uses only Notification. Also whether `claude -p` runs should buzz on Stop (they will).
+9. **LaunchServices and the agent.** Whether LaunchServices treats the launchd-spawned process as the running Haptic, so a Finder launch, a `haptic://` URL or an App Intent goes to it instead of starting a second copy. When no agent runs, a URL or Intent starts a copy launchd didn't spawn; how that copy hands the request to the agent (forward over `haptic.sock`, then exit) is undecided (layer 4).
+10. **Menu bar symbol**, to pick from a rendered sheet (hue is decided: graphite, §11).

@@ -1,0 +1,16 @@
+type: plugin4
+name: HapticSpike
+displayName: Haptic Spike
+description: Throwaway spike that raises MX Master 4 haptic events from a local Unix socket.
+pluginFileName: HapticSpikePlugin.dll
+version: 0.1
+author: gustaf
+copyright: Copyright 2026 gustaf
+pluginFolderMac: bin
+supportedDevices:
+  - LoupedeckCtFamily
+pluginCapabilities:
+  - HasHapticMapping
+minimumLoupedeckVersion: 6.4
+license: MIT
+licenseUrl: https://opensource.org/licenses/MIT
