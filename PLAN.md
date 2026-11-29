@@ -51,12 +51,12 @@ Any process running as the user can reach both sockets; that's the same trust bo
 |---|---|---|
 | `Label` | `dev.gustaf.Haptic.agent` | |
 | `BundleProgram` | `Contents/MacOS/Haptic` | The app itself is the agent: one process serves the sockets and shows the `MenuBarExtra` |
-| `Sockets` | `Control`: `SockPathName` = the `haptic.sock` path, `SockPathMode` 384 (0600) | Socket activation: launchd listens from login on, and the first connection (CLI, Claude hook) starts Haptic, which takes the listener with `launch_activate_socket("Control")` |
-| `RunAtLoad` | true | Running from login, so the menu bar item and built-in triggers are there without a first request |
+| `Sockets` | `Control`: `SockPathName` = the `haptic.sock` path, `SockPathMode` 384 (0600) | Socket activation: launchd listens from login on, and the first connection (CLI, Claude hook) starts Haptic, which takes the listener with `launch_activate_socket("Control")`. `SockPathName` must be absolute: launchd doesn't expand `~` (§14 Q1) |
+| `RunAtLoad` | false | launchd starts Haptic on the first request, not at login (§14 Q11) |
 | `KeepAlive` | `Crashed`: true | Restarted after a crash, never after Quit (exit 0) |
 | `LimitLoadToSessionType` | `Aqua` | It shows UI |
 
-- **Registration.** A copy that `launch_activate_socket` refuses (launched by Finder, Spotlight, `open`, LaunchServices) wasn't started by launchd. It creates the support directory (0700, before registering: launchd binds the socket when the job loads), calls `register()` when the agent isn't `.enabled` or this build hasn't registered yet, connects to `haptic.sock` so launchd starts the agent (which applies the first-launch rule, §6), and exits. Registration makes macOS post its "Background Items Added" notification and lists Haptic under System Settings › General › Login Items & Extensions › Allow in the Background.
+- **Registration.** A copy that `launch_activate_socket` refuses with `ESRCH` (launched by Finder, Spotlight, `open`, LaunchServices) wasn't started by launchd. Any other error (`ENOENT`: launchd has no such socket, for example because it couldn't bind the path) is logged and the process exits without registering: registering from a launchd-spawned copy loops. It creates the support directory (0700, before registering: launchd binds the socket when the job loads), calls `register()` when the agent isn't `.enabled` or this build hasn't registered yet, connects to `haptic.sock` so launchd starts the agent (which applies the first-launch rule, §6), and exits. Registration makes macOS post its "Background Items Added" notification and lists Haptic under System Settings › General › Login Items & Extensions › Allow in the Background.
 - **Requires approval.** If the user turned Haptic off there, `status` is `.requiresApproval` and launchd won't start it: the launched copy opens `SMAppService.openSystemSettingsLoginItems()` and exits. Requests then fail like an unreachable app.
 - **After an update.** amped found that after an update `SMAppService` still reports `.enabled` but launchd refuses to spawn the new executable until the app registers again, and that `register()` alone resubmits the job (unregister then register left it unregistered); see `HelperClient.swift` in amped. So the launched copy stores the build it registered and calls `register()` again when `CFBundleVersion` differs. The updater's relaunch goes through LaunchServices and hits this path.
 - **Quit** is temporary: the process exits 0, launchd keeps the socket and the next request starts Haptic again. Pause Haptics (§6) is the off switch. Quit never deletes `haptic.sock`, which belongs to launchd.
@@ -236,7 +236,7 @@ Test plays `click` on that device even when paused or not the current target.
 
 Cut on purpose: default device, per-trigger waveform, intensity, rate limit, socket paths, a "show menu bar icon" switch (the icon is the only always-visible state), an About tab.
 
-There is no Open at login setting. The agent (§1) replaces it: launchd starts Haptic at login (`RunAtLoad`), and after a Quit the next request starts it again. Haptic's only background entry is under Login Items & Extensions › Allow in the Background.
+There is no Open at login setting. The agent (§1) replaces it: launchd starts Haptic on the first request, and after a Quit or a crash the next request starts it again. Haptic's only background entry is under Login Items & Extensions › Allow in the Background.
 
 ### Launch and quit
 
@@ -349,7 +349,7 @@ haptic/
 ```
 
 - The `haptic` tool target is copied into `Contents/Helpers` (XcodeGen `copy: destination: wrapper, subpath: Contents/Helpers`, signed by its own target as amped does with its helper).
-- A post-build script copies `Resources/dev.gustaf.Haptic.agent.plist` into `Contents/Library/LaunchAgents/` (amped's LaunchDaemons embed step).
+- `Resources/dev.gustaf.Haptic.agent.plist` reaches `Contents/Library/LaunchAgents/` through an XcodeGen copy-files phase (`destination: wrapper`). Not a post-build script like amped's: on an incremental build the script copied a changed plist after signing, and `register()` failed with code signing error -67054.
 - A post-build script copies `Bridge/dist/` (the plugin's `bin/`, `metadata/`, `events/`) into `Contents/Resources/HapticBridge/`. Xcode never runs `container`. DLLs aren't Mach-O, so notarization ignores them; codesign seals them as resources.
 - `MultitouchSupport` is loaded with `dlopen` + `dlsym` (Apple-signed system library, allowed under hardened runtime), so a missing symbol makes trackpads unavailable instead of crashing at launch.
 - Release: rinse's `release.yml` calling `gustaferiksson/macos-release` (pinned SHA), `name: Haptic`, cask `haptic` with the `binary` stanza and `uninstall delete:` for `~/Library/Application Support/Logi/LogiPluginService/Plugins/HapticBridge.link`, `zap` for `~/Library/Application Support/Haptic` and preferences.
@@ -403,7 +403,7 @@ Each is one new `HapticBackend` type plus one column in §3; none is v1.
 
 ## 14. Open questions and risks
 
-1. **Socket activation for an `SMAppService` agent** (layer 1, first step). That launchd starts `BundleProgram` on a connection to `SockPathName` and hands the listener over through `launch_activate_socket`, and whether `SockPathName` accepts a home-relative path (the plist is static, the support directory is per user).
+1. **`haptic.sock` path.** Socket activation is verified (layer 1 probe, Developer ID build in `dist/`, macOS 27): `register()` returned `.enabled`; after SIGTERM the job sat `not running` until `nc -U haptic.sock` spawned a new pid with ppid 1 (`runs` 1 → 2), which got the listener from `launch_activate_socket` (0, one fd); SIGSEGV respawned it (`runs` 3) and SIGTERM didn't. But `SockPathName` is not expanded: `~/Library/Application Support/Haptic/haptic.sock` left `launchctl print` showing the literal path, no socket file, `launch_activate_socket` → `ENOENT`, and launchd respawning the job every 10 s. Layer 1 therefore ships `/Users/gustaf/Library/Application Support/Haptic/haptic.sock` literally, which works only for this user on this Mac. Unverified, unchosen candidates: `SecureSocketWithKey` (launchd picks a path and exports it as an environment variable to later jobs in the session, as with `SSH_AUTH_SOCK`), a user-independent path, a plist written to `~/Library/LaunchAgents` instead of `SMAppService`. Decide before layer 5.
 2. **Mouse timing unmeasured.** Minimum gap, per-waveform length, and whether `RaiseEvent` queues or drops (layer 0).
 3. **`.link` longevity.** Documented for development only; a Logi Plugin Service update could stop honouring it. Dangling-link behaviour after the app is trashed is unknown. Fallback: option B.
 4. **Bridge build in CI.** rinse's workflows run on the `xcode-27` runner label, and whether that runner can start Apple `container` (it needs virtualization) is unknown. Recommendation, which works either way: commit `Bridge/dist/` (a few files, tens of KB) built locally, and have an `ubuntu-latest` job rebuild it in the same `dotnet/sdk:10.0` image and fail if it differs. Alternative: that job uploads an artifact the release consumes, which needs a change to the shared `macos-release` workflow.
@@ -413,3 +413,4 @@ Each is one new `HapticBackend` type plus one column in §3; none is v1.
 8. **Claude double fire.** Whether a permission prompt fires both `PermissionRequest` and `Notification` `permission_prompt`; the mapping uses only Notification. Also whether `claude -p` runs should buzz on Stop (they will).
 9. **LaunchServices and the agent.** Whether LaunchServices treats the launchd-spawned process as the running Haptic, so a Finder launch, a `haptic://` URL or an App Intent goes to it instead of starting a second copy. When no agent runs, a URL or Intent starts a copy launchd didn't spawn; how that copy hands the request to the agent (forward over `haptic.sock`, then exit) is undecided (layer 4).
 10. **Menu bar symbol**, to pick from a rendered sheet (hue is decided: graphite, §11).
+11. **Running from login.** With `RunAtLoad` false, built-in triggers (§10) and the menu bar item stay absent after login until the first request. The probe's job also spawned once right at registration although `RunAtLoad` was false (launchd logged "spawned … because setup unix domain socket"); whether that repeats at login is unverified. Setting `RunAtLoad` true would make the agent a true replacement for Open at login.
