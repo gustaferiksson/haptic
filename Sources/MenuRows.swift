@@ -56,7 +56,7 @@ private struct BadgeRow: View {
                 .resizable()
                 .scaledToFit()
                 .fontWeight(.semibold)
-                .frame(width: 14, height: 14)
+                .frame(width: 20, height: 16)
                 .foregroundStyle(isOn ? Color.white : .primary)
                 .frame(width: StatusMenu.badgeSize, height: StatusMenu.badgeSize)
                 .background(isOn ? tint : .primary.opacity(0.1), in: .circle)
