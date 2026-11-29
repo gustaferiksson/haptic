@@ -1,7 +1,6 @@
 import AppKit
 import HapticCore
 import os
-import ServiceManagement
 
 let monitor = DeviceMonitor()
 
@@ -20,11 +19,9 @@ enum Main {
     static func main() {
         signal(SIGPIPE, SIG_IGN)
 
+        if CommandLine.arguments.contains(startAgentArgument) { handOff(launchedBy: .cli) }
         let environment = ProcessInfo.processInfo.environment
-        guard environment["XPC_SERVICE_NAME"] == agentLabel || environment["HAPTIC_SUPPORT_DIR"] != nil else {
-            handOffToAgent()
-            return
-        }
+        guard environment["XPC_SERVICE_NAME"] == agentLabel || environment["HAPTIC_SUPPORT_DIR"] != nil else { handOff(launchedBy: .user) }
 
         if let live = try? connectUnixSocket(path: controlSocketPath, timeout: 1) {
             close(live)
@@ -43,20 +40,9 @@ enum Main {
         serve(listener: listener)
     }
 
-    private static func handOffToAgent() {
-        let status = registerAgent()
-        if status == .requiresApproval {
-            SMAppService.openSystemSettingsLoginItems()
-            return
-        }
-        guard status == .enabled else {
-            log.error("agent status \(status.rawValue)")
-            return
-        }
-
-        if !runTool("/bin/launchctl", ["kickstart", "gui/\(getuid())/\(agentLabel)"]) {
-            log.error("launchctl kickstart \(agentLabel, privacy: .public) failed")
-        }
+    private static func handOff(launchedBy launcher: Launcher) -> Never {
+        Task { exit(await startAgent(launchedBy: launcher)) }
+        dispatchMain()
     }
 
     @MainActor

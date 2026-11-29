@@ -1,17 +1,58 @@
 import Foundation
+import HapticCore
 import ServiceManagement
 import os
 
-func registerAgent() -> SMAppService.Status {
-    let service = SMAppService.agent(plistName: "dev.gustaf.Haptic.agent.plist")
-    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-    guard service.status != .enabled || UserDefaults.standard.string(forKey: "registeredBuild") != build else { return .enabled }
+enum Launcher {
+    case user, cli
+}
 
-    do {
-        try service.register()
-    } catch {
-        Logger(subsystem: "dev.gustaf.Haptic", category: "agent").error("register: \(error, privacy: .public)")
+@MainActor let agent = SMAppService.agent(plistName: "dev.gustaf.Haptic.agent.plist")
+private let log = Logger(subsystem: "dev.gustaf.Haptic", category: "agent")
+
+@MainActor
+func startAgent(launchedBy launcher: Launcher) async -> Int32 {
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+    if agent.status != .requiresApproval, agent.status != .enabled || launchdJobBuild() != build {
+        await register(build: build)
     }
-    UserDefaults.standard.set(build, forKey: "registeredBuild")
-    return service.status
+
+    if agent.status == .requiresApproval {
+        if launcher == .user { SMAppService.openSystemSettingsLoginItems() }
+        return needsApprovalExitCode
+    }
+    guard agent.status == .enabled, runTool("/bin/launchctl", ["kickstart", "gui/\(getuid())/\(agentLabel)"]) == 0 else {
+        log.error("agent status \(agent.status.rawValue), kickstart failed")
+        return 1
+    }
+    return 0
+}
+
+@MainActor
+private func register(build: String) async {
+    do {
+        if agent.status == .enabled { try await agent.unregister() }
+        try agent.register()
+        guard launchdJobBuild() != build else { return }
+
+        log.error("register kept launchd job build \(launchdJobBuild() ?? "none", privacy: .public), booting it out")
+        _ = runTool("/bin/launchctl", ["bootout", "gui/\(getuid())/\(agentLabel)"])
+        try agent.register()
+    } catch {
+        log.error("register: \(error, privacy: .public)")
+    }
+}
+
+private func launchdJobBuild() -> String? {
+    let process = Process()
+    process.executableURL = URL(filePath: "/bin/launchctl")
+    process.arguments = ["print", "gui/\(getuid())/\(agentLabel)"]
+    let output = Pipe()
+    process.standardOutput = output
+    process.standardError = FileHandle.nullDevice
+    guard (try? process.run()) != nil else { return nil }
+
+    let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+    process.waitUntilExit()
+    return text.split(separator: "\n").first { $0.contains("parent bundle version = ") }?.components(separatedBy: "= ").last
 }

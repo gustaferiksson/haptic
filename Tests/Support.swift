@@ -17,9 +17,9 @@ struct CLIResult {
     let err: String
 }
 
-func runCLI(_ arguments: [String], supportDirectory: String) async throws -> CLIResult {
+func runCLI(_ arguments: [String], supportDirectory: String, executable: URL = cliURL) async throws -> CLIResult {
     let process = Process()
-    process.executableURL = cliURL
+    process.executableURL = executable
     process.arguments = arguments
     process.environment = ["HAPTIC_SUPPORT_DIR": supportDirectory]
     let out = Pipe()

@@ -9,14 +9,14 @@ public func sendControlRequest(_ request: Request, timeout: TimeInterval = 5) th
     return try JSONDecoder().decode(Response.self, from: Data(reply.utf8))
 }
 
-public func runTool(_ path: String, _ arguments: [String]) -> Bool {
+public func runTool(_ path: String, _ arguments: [String]) -> Int32 {
     let process = Process()
     process.executableURL = URL(fileURLWithPath: path)
     process.arguments = arguments
     process.standardOutput = FileHandle.nullDevice
     process.standardError = FileHandle.nullDevice
-    guard (try? process.run()) != nil else { return false }
+    guard (try? process.run()) != nil else { return -1 }
 
     process.waitUntilExit()
-    return process.terminationStatus == 0
+    return process.terminationStatus
 }
