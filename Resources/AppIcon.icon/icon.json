@@ -1,0 +1,119 @@
+{
+  "fill" : {
+    "automatic-gradient" : "display-p3:0.320,0.330,0.354,1.00000"
+  },
+  "fill-specializations" : [
+    {
+      "value" : {
+        "automatic-gradient" : "display-p3:0.320,0.330,0.354,1.00000"
+      }
+    },
+    {
+      "appearance" : "dark",
+      "value" : {
+        "automatic-gradient" : "display-p3:0.094,0.097,0.104,1.00000"
+      }
+    }
+  ],
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "display-p3:1.000,1.000,1.000,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "display-p3:0.880,0.880,0.889,1.00000"
+              }
+            }
+          ],
+          "image-name" : "disc.png",
+          "name" : "disc"
+        }
+      ],
+      "name" : "Disc",
+      "opacity" : 1,
+      "shadow" : {
+        "kind" : "layer-color",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : false,
+        "value" : 0
+      }
+    },
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "display-p3:1.000,1.000,1.000,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "display-p3:0.660,0.660,0.667,1.00000"
+              }
+            }
+          ],
+          "image-name" : "inner.png",
+          "name" : "inner"
+        }
+      ],
+      "name" : "Inner",
+      "opacity" : 0.80000000000000004,
+      "shadow" : {
+        "kind" : "layer-color",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.29999999999999999
+      }
+    },
+    {
+      "layers" : [
+        {
+          "fill-specializations" : [
+            {
+              "value" : {
+                "solid" : "display-p3:1.000,1.000,1.000,1.00000"
+              }
+            },
+            {
+              "appearance" : "dark",
+              "value" : {
+                "solid" : "display-p3:0.500,0.500,0.505,1.00000"
+              }
+            }
+          ],
+          "image-name" : "outer.png",
+          "name" : "outer"
+        }
+      ],
+      "name" : "Outer",
+      "opacity" : 0.40000000000000002,
+      "shadow" : {
+        "kind" : "layer-color",
+        "opacity" : 0.5
+      },
+      "specular" : true,
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.59999999999999998
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "squares" : "shared"
+  }
+}
