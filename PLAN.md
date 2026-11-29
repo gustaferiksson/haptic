@@ -126,7 +126,7 @@ The 10 plain names are final. Unused Logitech waveforms: `damp_state_change`, `s
 | 6 | Amplitude about 48 plus a tone | 3 (clearly the strongest) |
 | 15 (= 16) | No pulse, a 6 ms low sine (60 to 100 Hz) | 0, nothing |
 
-So the trackpad has three felt levels (3 light, 1/2/4/5 medium, 6 strong) against the mouse's 15 waveforms; richer meanings are sequences, and 15 and 16 are never used. `MTActuatorActuate(actuator, id, 0, 0, 0)` and `(…, 0, 1.0, 2.0)` felt the same.
+So the trackpad has three felt levels (3 light, 1/2/4/5 medium, 6 strong) against the mouse's 15 waveforms; richer meanings are sequences, and 15 and 16 are never used. `MTActuatorActuate(actuator, id, 0, 0, 0)` and `(…, 0, 1.0, 2.0)` felt the same, and so did ID 6 alone against 2 or 3 of them 15 to 30 ms apart: a single pulse is as strong as a pulse gets, and single-pulse names (`tap`, `click`, `bump`) score about 1 where sequences score 2 to 3.
 
 From a Terminal process with no entitlements (lid closed, built-in trackpad), `MTActuatorOpen` returned 0 and `MTActuatorActuate` returned 0 for IDs 1 to 6, 15 and 16, and `kIOReturnNotFound` (0xE00002F0) for 7 to 14, matching the plist. A return of 0 says nothing about feel.
 
