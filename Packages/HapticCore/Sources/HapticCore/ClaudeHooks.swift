@@ -65,7 +65,10 @@ public enum ClaudeHooks {
 
     private static func withoutOwnHandlers(_ group: JSONValue) -> JSONValue? {
         guard case .array(let handlers) = group["hooks"] else { return group }
-        let foreign = handlers.filter { $0["command"]?.string?.contains(marker) != true }
+        let foreign = handlers.filter { handler in
+            guard let command = handler["command"]?.string else { return true }
+            return !command.contains(marker) && !commandLineToolLinks.contains { command.hasPrefix("'\($0)' play ") }
+        }
         if foreign.count == handlers.count { return group }
         if foreign.isEmpty { return nil }
 

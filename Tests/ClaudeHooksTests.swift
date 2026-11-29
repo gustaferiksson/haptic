@@ -80,6 +80,24 @@ struct ClaudeHooksTests {
         #expect(!String(decoding: JSONDocument(root: updated).data, as: UTF8.self).contains("Downloads"))
     }
 
+    @Test(arguments: commandLineToolLinks)
+    func hooksCallingTheInstalledCommandAreHaptics(link: String) throws {
+        let original = try fixture("claude-settings")
+        try original.write(to: settings)
+
+        _ = try ClaudeSettingsChange(.install(cli: link), file: settings).apply()
+        let installed = try JSONDocument(Data(contentsOf: settings)).root
+        let switched = try ClaudeHooks.installing(cli: cli, into: installed)
+        _ = try ClaudeSettingsChange(.remove, file: settings).apply()
+
+        #expect(String(decoding: JSONDocument(root: installed).data, as: UTF8.self).contains("'\(link)' play attention --quiet"))
+        #expect(try ClaudeHooks.state(of: installed, cli: link) == .setUp)
+        #expect(try ClaudeHooks.state(of: installed, cli: cli) == .needsUpdate)
+        #expect(try ClaudeHooks.state(of: switched, cli: cli) == .setUp)
+        #expect(!String(decoding: JSONDocument(root: switched).data, as: UTF8.self).contains(link))
+        #expect(try Data(contentsOf: settings) == original)
+    }
+
     @Test func invalidJSONIsRefusedAndLeftAlone() throws {
         let original = try fixture("claude-settings-invalid")
         try original.write(to: settings)

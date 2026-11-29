@@ -7,7 +7,7 @@ struct TriggersSettings: View {
     }
     var calendarAccess = EKEventStore.authorizationStatus(for: .event)
     var claudeSettings = claudeSettingsFile
-    var cli = bundledCommandLineTool.path
+    var cli = claudeHooksCommandLineTool()
 
     var body: some View {
         Form {

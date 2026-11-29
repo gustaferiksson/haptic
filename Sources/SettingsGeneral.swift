@@ -1,3 +1,4 @@
+import HapticCore
 import ServiceManagement
 import SwiftUI
 

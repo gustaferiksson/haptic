@@ -1,20 +1,25 @@
 import Foundation
+import HapticCore
 
 enum CommandLineToolState: Equatable {
     case notInstalled, occupied
     case installed(path: String)
 }
 
-let commandLineToolLink = "/usr/local/bin/haptic"
 let bundledCommandLineTool = Bundle.main.bundleURL.appending(path: "Contents/Helpers/haptic")
 
 func commandLineToolState() -> CommandLineToolState {
     let bundled = bundledCommandLineTool.resolvingSymlinksInPath().path
-    if let path = ["/opt/homebrew/bin/haptic", commandLineToolLink].first(where: { URL(filePath: $0).resolvingSymlinksInPath().path == bundled }) {
+    if let path = commandLineToolLinks.first(where: { URL(filePath: $0).resolvingSymlinksInPath().path == bundled }) {
         return .installed(path: path)
     }
     guard (try? FileManager.default.attributesOfItem(atPath: commandLineToolLink)) != nil else { return .notInstalled }
     return .occupied
+}
+
+func claudeHooksCommandLineTool() -> String {
+    guard case .installed(let path) = commandLineToolState() else { return bundledCommandLineTool.path }
+    return path
 }
 
 @MainActor
