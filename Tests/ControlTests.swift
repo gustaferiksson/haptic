@@ -21,12 +21,8 @@ final class ControlTests {
         server.stop()
     }
 
-    func run(_ arguments: String...) async throws -> CLIResult {
-        try await runCLI(arguments, supportDirectory: directory)
-    }
-
     @Test func playsOnTheMouseByDefault() async throws {
-        let result = try await run("play", "attention")
+        let result = try await runCLI(["play", "attention"], supportDirectory: directory)
 
         #expect(result.code == 0)
         await waitUntil { await mouse.played == [.attention] }
@@ -37,7 +33,7 @@ final class ControlTests {
     @Test func fallsBackToTheTrackpadWhenTheMouseIsUnavailable() async throws {
         let test = try ControlTests(mouse: .unavailable("Bridge down"), trackpad: .available("Built-in Trackpad"))
 
-        let result = try await test.run("play", "success")
+        let result = try await runCLI(["play", "success"], supportDirectory: test.directory)
 
         #expect(result.code == 0)
         await waitUntil { await test.trackpad.played == [.success] }
@@ -45,7 +41,7 @@ final class ControlTests {
     }
 
     @Test func explicitDeviceNeverFallsBack() async throws {
-        let result = try await run("play", "click", "--device", "trackpad")
+        let result = try await runCLI(["play", "click", "--device", "trackpad"], supportDirectory: directory)
 
         #expect(result.code == 1)
         #expect(result.err == "Lid closed\n")
@@ -56,7 +52,7 @@ final class ControlTests {
     @Test func noDeviceExitsOneWithTheReason() async throws {
         let test = try ControlTests(mouse: .unavailable("The Logi Options+ bridge isn't running."))
 
-        let result = try await test.run("play", "notify")
+        let result = try await runCLI(["play", "notify"], supportDirectory: test.directory)
 
         #expect(result.code == 1)
         #expect(result.err == "The Logi Options+ bridge isn't running.\n")
@@ -65,7 +61,7 @@ final class ControlTests {
     @Test func quietHidesFailuresAndExitsZero() async throws {
         let test = try ControlTests(mouse: .unavailable("Bridge down"))
 
-        let result = try await test.run("play", "notify", "--quiet")
+        let result = try await runCLI(["play", "notify", "--quiet"], supportDirectory: test.directory)
 
         #expect(result.code == 0)
         #expect(result.out.isEmpty)
@@ -75,7 +71,7 @@ final class ControlTests {
     @Test func pausedPlaysNothingAndExitsZero() async throws {
         await player.setPaused(true)
 
-        let result = try await run("play", "attention")
+        let result = try await runCLI(["play", "attention"], supportDirectory: directory)
 
         #expect(result.code == 0)
         #expect(result.err == "Haptic is paused.\n")
@@ -84,7 +80,7 @@ final class ControlTests {
     }
 
     @Test func unknownNameIsAUsageErrorCheckedInTheCLI() async throws {
-        let result = try await run("play", "buzz")
+        let result = try await runCLI(["play", "buzz"], supportDirectory: directory)
 
         #expect(result.code == 64)
         #expect(result.err.contains("unknown haptic 'buzz'"))
@@ -93,7 +89,7 @@ final class ControlTests {
     }
 
     @Test func statusReportsTargetAndDevices() async throws {
-        let result = try await run("status", "--json")
+        let result = try await runCLI(["status", "--json"], supportDirectory: directory)
 
         #expect(result.code == 0)
         let status = try JSONDecoder().decode(Status.self, from: Data(result.out.utf8))
@@ -113,7 +109,7 @@ final class ControlTests {
     }
 
     @Test func listPrintsEveryName() async throws {
-        let result = try await run("list")
+        let result = try await runCLI(["list"], supportDirectory: directory)
 
         #expect(result.code == 0)
         #expect(result.out.split(separator: "\n").map { String($0.split(separator: " ")[0]) } == Haptic.allCases.map(\.rawValue))

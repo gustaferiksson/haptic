@@ -37,11 +37,13 @@ final class ControlServer: Sendable {
 
     private static func respond(to line: String, player: Player) async -> Response {
         guard let request = try? JSONDecoder().decode(Request.self, from: Data(line.utf8)) else {
-            return .failed(.badRequest, "Haptic couldn't read that request.")
+            return Response(ok: false, error: .badRequest, message: "Haptic couldn't read that request.")
         }
         if request.cmd == .status { return await player.status() }
 
-        guard let haptic = request.haptic else { return .failed(.badRequest, "A play request needs a haptic name.") }
+        guard let haptic = request.haptic else {
+            return Response(ok: false, error: .badRequest, message: "A play request needs a haptic name.")
+        }
         return await player.play(haptic, on: request.device)
     }
 }

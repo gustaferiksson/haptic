@@ -26,7 +26,7 @@ actor Player {
     }
 
     func play(_ haptic: Haptic, on device: DeviceKind?) async -> Response {
-        guard !paused else { return .failed(.paused) }
+        guard !paused else { return Response(ok: false, error: .paused) }
 
         var reasons: [String] = []
         for backend in backends where device == nil || backend.kind == device {
@@ -35,9 +35,9 @@ actor Player {
                 continue
             }
             Task { await backend.play(haptic) }
-            return .played([backend.kind])
+            return Response(ok: true, played: [backend.kind])
         }
-        return .failed(.noDevice, reasons.first ?? "No haptic device is available.")
+        return Response(ok: false, error: .noDevice, message: reasons.first ?? "No haptic device is available.")
     }
 
     func status() async -> Response {
@@ -52,6 +52,6 @@ actor Player {
             }
         }
         let target = devices.first { $0.available }?.kind
-        return .status(Status(version: version, paused: paused, target: target, devices: devices))
+        return Response(ok: true, status: Status(version: version, paused: paused, target: target, devices: devices))
     }
 }

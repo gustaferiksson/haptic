@@ -28,16 +28,12 @@ public struct Response: Codable, Sendable, Equatable {
     public var message: String?
     public var status: Status?
 
-    public static func played(_ kinds: [DeviceKind]) -> Response {
-        Response(ok: true, played: kinds)
-    }
-
-    public static func failed(_ error: Failure, _ message: String? = nil) -> Response {
-        Response(ok: false, error: error, message: message)
-    }
-
-    public static func status(_ status: Status) -> Response {
-        Response(ok: true, status: status)
+    public init(ok: Bool, played: [DeviceKind]? = nil, error: Failure? = nil, message: String? = nil, status: Status? = nil) {
+        self.ok = ok
+        self.played = played
+        self.error = error
+        self.message = message
+        self.status = status
     }
 }
 

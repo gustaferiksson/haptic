@@ -1,6 +1,7 @@
 import AppKit
 import HapticCore
 import os
+import ServiceManagement
 
 let player = Player(
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
@@ -29,7 +30,7 @@ enum Main {
         var count = 0
         let result = launch_activate_socket("Control", fds, &count)
         if result == ESRCH {
-            registerAgentAndWake()
+            handOffToAgent()
             return
         }
         guard result == 0, count > 0 else {
@@ -40,6 +41,24 @@ enum Main {
         let listener = fds.pointee[0]
         free(fds.pointee)
         serve(listener: listener)
+    }
+
+    private static func handOffToAgent() {
+        let status = registerAgent()
+        if status == .requiresApproval {
+            SMAppService.openSystemSettingsLoginItems()
+            return
+        }
+        guard status == .enabled else {
+            log.error("agent status \(status.rawValue)")
+            return
+        }
+
+        do {
+            _ = try sendControlRequest(Request(cmd: .status))
+        } catch {
+            log.error("agent didn't answer: \(error, privacy: .public)")
+        }
     }
 
     @MainActor

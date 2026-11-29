@@ -3,7 +3,7 @@ import HapticCore
 import ServiceManagement
 import os
 
-func registerAgentAndWake() {
+func registerAgent() -> SMAppService.Status {
     let log = Logger(subsystem: "dev.gustaf.Haptic", category: "agent")
     let service = SMAppService.agent(plistName: "dev.gustaf.Haptic.agent.plist")
     let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
@@ -14,27 +14,13 @@ func registerAgentAndWake() {
         log.error("support directory: \(error, privacy: .public)")
     }
 
-    if service.status != .enabled || UserDefaults.standard.string(forKey: "registeredBuild") != build {
-        do {
-            try service.register()
-        } catch {
-            log.error("register: \(error, privacy: .public)")
-        }
-        UserDefaults.standard.set(build, forKey: "registeredBuild")
-    }
-
-    if service.status == .requiresApproval {
-        SMAppService.openSystemSettingsLoginItems()
-        return
-    }
-    guard service.status == .enabled else {
-        log.error("agent status \(service.status.rawValue)")
-        return
-    }
+    guard service.status != .enabled || UserDefaults.standard.string(forKey: "registeredBuild") != build else { return .enabled }
 
     do {
-        _ = try sendControlRequest(Request(cmd: .status))
+        try service.register()
     } catch {
-        log.error("agent didn't answer: \(error, privacy: .public)")
+        log.error("register: \(error, privacy: .public)")
     }
+    UserDefaults.standard.set(build, forKey: "registeredBuild")
+    return service.status
 }
