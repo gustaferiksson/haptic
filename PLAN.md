@@ -318,6 +318,8 @@ An `AppShortcutsProvider` exposes Play Haptic with one phrase. A Shortcuts autom
 
 ## 10. Built-in triggers
 
+Trigger toggles appear in the menu only while there are 3 or fewer; with more, they live in Settings only.
+
 Toggles only, one per row (a display or power row covers connect and disconnect), fixed haptic each, debounced in the trigger (same event within 2 s fires once).
 
 | Trigger | API (verified in SDK headers) | Haptic | Default |
