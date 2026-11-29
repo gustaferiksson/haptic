@@ -103,30 +103,30 @@ One semantic vocabulary, the only names any surface accepts. Each name maps to o
 
 | Name | Means | Mouse waveform | Trackpad sequence (IDs, ms gaps) |
 |---|---|---|---|
-| `tap` | Lightest acknowledgement | `subtle_collision` | 1 |
+| `tap` | Lightest acknowledgement | `subtle_collision` | 3 |
 | `click` | A discrete step happened | `sharp_state_change` | 6 |
 | `bump` | Something went away | `damp_collision` | 5 |
-| `notify` | Something arrived | `happy_alert` | 1, 100, 5 |
+| `notify` | Something arrived | `happy_alert` | 3, 100, 5 |
 | `attention` | Waiting for you | `knock` | 6, 180, 6 |
 | `success` | Finished | `completed` | 5, 120, 6 |
 | `failure` | Failed | `angry_alert` | 6, 90, 6, 90, 6 |
-| `warning` | Needs care soon | `mad` | 16, 90, 16, 90, 16 |
-| `ring` | Keeps going (long) | `ringing` | 16 × 6, 90 apart |
+| `warning` | Needs care soon | `mad` | 2, 90, 2, 90, 2 |
+| `ring` | Keeps going (long) | `ringing` | 6 × 6, 120 apart |
 | `celebrate` | Something good and big | `firework` | 2, 90, 2, 90, 2, 150, 6 |
 
 The 10 plain names are final. Unused Logitech waveforms: `damp_state_change`, `sharp_collision`, `square`, `wave`, `jingle`; no surface reaches them in v1. The bridge still registers all 15, so adding a name later needs no plugin change.
 
 **Trackpad primitives**, from the `__tpad_act_plist` embedded in this Mac's MultitouchSupport (dumped with `dyld_info -section_bytes __TEXT __tpad_act_plist`, verified). Every actuator profile defines IDs 1 to 6, 15 and 16, and the pairs are identical:
 
-| ID | Profile (typical actuator) | Expected feel |
+| ID | Profile (typical actuator) | Felt (2026-11-29, built-in trackpad, finger resting, 0 to 3) |
 |---|---|---|
-| 1 (= 3) | Gaussian pulse, amplitude about 20, 7 ms | Light tick |
-| 2 (= 4) | Amplitude about 35 plus short sine tones | Click with a "voice" (Force Click) |
-| 5 | Amplitude about 23 | Medium tap |
-| 6 | Amplitude about 48 plus a tone | Strongest tap |
-| 15 (= 16) | No pulse, a 6 ms low sine (60 to 100 Hz) | Soft low thud |
+| 1 (= 3) | Gaussian pulse, amplitude about 20, 7 ms | 1: 2, 3: 1 (the lightest) |
+| 2 (= 4) | Amplitude about 35 plus short sine tones | 2 |
+| 5 | Amplitude about 23 | 2 |
+| 6 | Amplitude about 48 plus a tone | 3 (clearly the strongest) |
+| 15 (= 16) | No pulse, a 6 ms low sine (60 to 100 Hz) | 0, nothing |
 
-So the trackpad has about 5 distinct single pulses against the mouse's 15 waveforms; richer meanings are sequences. "Distinct" is inferred from the plist and third-party reports, **not felt yet**: one probe felt ID 6 and 16 but not 15 (with non-zero extra arguments), and another uses 6 as its default. Always call `MTActuatorActuate(actuator, id, 0, 0, 0)`. Layer 2 starts with a feel pass and rewrites this table.
+So the trackpad has three felt levels (3 light, 1/2/4/5 medium, 6 strong) against the mouse's 15 waveforms; richer meanings are sequences, and 15 and 16 are never used. `MTActuatorActuate(actuator, id, 0, 0, 0)` and `(…, 0, 1.0, 2.0)` felt the same.
 
 From a Terminal process with no entitlements (lid closed, built-in trackpad), `MTActuatorOpen` returned 0 and `MTActuatorActuate` returned 0 for IDs 1 to 6, 15 and 16, and `kIOReturnNotFound` (0xE00002F0) for 7 to 14, matching the plist. A return of 0 says nothing about feel.
 

@@ -33,15 +33,15 @@ public enum Haptic: String, CaseIterable, Codable, Sendable {
 
     public var trackpadPulses: [(id: Int32, gap: Int)] {
         switch self {
-        case .tap: [(1, 0)]
+        case .tap: [(3, 0)]
         case .click: [(6, 0)]
         case .bump: [(5, 0)]
-        case .notify: [(1, 0), (5, 100)]
+        case .notify: [(3, 0), (5, 100)]
         case .attention: [(6, 0), (6, 180)]
         case .success: [(5, 0), (6, 120)]
         case .failure: [(6, 0), (6, 90), (6, 90)]
-        case .warning: [(16, 0), (16, 90), (16, 90)]
-        case .ring: [(16, 0)] + Array(repeating: (16, 90), count: 5)
+        case .warning: [(2, 0), (2, 90), (2, 90)]
+        case .ring: [(6, 0)] + Array(repeating: (6, 120), count: 5)
         case .celebrate: [(2, 0), (2, 90), (2, 90), (6, 150)]
         }
     }
