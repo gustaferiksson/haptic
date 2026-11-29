@@ -2,19 +2,26 @@ import EventKit
 import SwiftUI
 
 struct TriggersSettings: View {
-    var triggers = Trigger.allCases.filter { !$0.needsBattery || hasBattery }
+    var triggers = Trigger.allCases.filter {
+        (!$0.needsBattery || hasBattery) && ($0 != .windowSnapping || NSWorkspace.shared.urlForApplication(withBundleIdentifier: spacesBundleIdentifier) != nil)
+    }
     var calendarAccess = EKEventStore.authorizationStatus(for: .event)
     var claudeSettings = claudeSettingsFile
     var cli = bundledCommandLineTool.path
 
     var body: some View {
         Form {
-            Section {
-                ForEach(triggers, id: \.self) { trigger in
-                    if trigger == .calendar {
-                        CalendarToggle(access: calendarAccess)
-                    } else {
-                        TriggerToggle(trigger: trigger)
+            ForEach(TriggerSection.allCases, id: \.self) { section in
+                let rows = triggers.filter { $0.section == section }
+                if !rows.isEmpty {
+                    Section(section.rawValue) {
+                        ForEach(rows, id: \.self) { trigger in
+                            if trigger == .calendar {
+                                CalendarToggle(access: calendarAccess)
+                            } else {
+                                TriggerToggle(trigger: trigger)
+                            }
+                        }
                     }
                 }
             }

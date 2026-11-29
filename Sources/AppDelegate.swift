@@ -15,6 +15,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             SpaceTrigger(center: workspace, player: player) { Trigger.switchingSpaces.isOn },
             DisplayTrigger(changes: watchDisplays(), externals: onlineExternalDisplays(), output: output),
             DiskTrigger(center: workspace, output: output),
+            SnapTrigger(center: DistributedNotificationCenter.default(), output: output),
+            ScreenshotTrigger(query: screenshotQuery(), center: .default, output: output),
+            VolumeTrigger(states: watchVolume(), initial: volumeState(), output: output),
+            CaptureTrigger(states: watchCapture(), initial: captureInUse(), output: output),
             CalendarTrigger(nextStart: nextEventStart, replanOn: [
                 (.default, .EKEventStoreChanged),
                 (.default, .NSCalendarDayChanged),

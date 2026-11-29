@@ -101,6 +101,10 @@ targets:
       - path: Sources/PowerTrigger.swift
       - path: Sources/CalendarTrigger.swift
       - path: Sources/DiskTrigger.swift
+      - path: Sources/CaptureTrigger.swift
+      - path: Sources/VolumeTrigger.swift
+      - path: Sources/ScreenshotTrigger.swift
+      - path: Sources/SnapTrigger.swift
     dependencies:
       - package: HapticCore
       - target: HapticCLI

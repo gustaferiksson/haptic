@@ -132,6 +132,79 @@ struct TriggerTests {
         #expect(await mouse.played == [.bump])
         withExtendedLifetime(trigger) {}
     }
+
+    @Test func microphoneOrCameraGoingLiveDoubleTapsAndStoppingTaps() async throws {
+        let (states, source) = AsyncStream.makeStream(of: Bool.self)
+        let trigger = CaptureTrigger(states: states, initial: false, output: output)
+
+        source.yield(false)
+        source.yield(true)
+        source.yield(true)
+        try await Task.sleep(for: .milliseconds(200))
+        source.yield(false)
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(await mouse.played == [.attention, .tap])
+        withExtendedLifetime(trigger) {}
+    }
+
+    @Test func volumeTicksPerStepBumpsAtTheEndsAndTapsOnMute() async throws {
+        let (states, source) = AsyncStream.makeStream(of: VolumeState.self)
+        let trigger = VolumeTrigger(states: states, initial: VolumeState(device: 1, volume: 0.875, muted: false), output: output)
+
+        for state in [
+            VolumeState(device: 1, volume: 0.9375, muted: false),
+            VolumeState(device: 1, volume: 1, muted: false),
+            VolumeState(device: 1, volume: 1, muted: true),
+        ] {
+            source.yield(state)
+            try await Task.sleep(for: .milliseconds(150))
+        }
+
+        #expect(await mouse.played == [.tap, .bump, .tap])
+        withExtendedLifetime(trigger) {}
+    }
+
+    @Test func volumeDragsWithinAStepAndSwitchingDevicesStayQuiet() async throws {
+        let (states, source) = AsyncStream.makeStream(of: VolumeState.self)
+        let trigger = VolumeTrigger(states: states, initial: VolumeState(device: 1, volume: 0.5, muted: false), output: output)
+
+        for volume: Float in [0.51, 0.52, 0.53] {
+            source.yield(VolumeState(device: 1, volume: volume, muted: false))
+        }
+        source.yield(VolumeState(device: 2, volume: 0.2, muted: true))
+        try await Task.sleep(for: .milliseconds(150))
+        source.yield(VolumeState(device: 2, volume: 0.25, muted: true))
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(await mouse.played == [.tap])
+        withExtendedLifetime(trigger) {}
+    }
+
+    @Test func aScreenshotSavedClicksButTheExistingOnesDoNot() async throws {
+        let query = NSMetadataQuery()
+        let trigger = ScreenshotTrigger(query: query, center: center, output: output)
+
+        center.post(name: .NSMetadataQueryDidFinishGathering, object: query)
+        center.post(name: .NSMetadataQueryDidUpdate, object: query, userInfo: [NSMetadataQueryUpdateAddedItemsKey: [Any]()])
+        center.post(name: .NSMetadataQueryDidUpdate, object: query, userInfo: [NSMetadataQueryUpdateAddedItemsKey: ["Screenshot.png"]])
+        try await Task.sleep(for: .milliseconds(200))
+
+        #expect(await mouse.played == [.click])
+        withExtendedLifetime(trigger) {}
+    }
+
+    @Test func everyWindowSnapBumps() async throws {
+        let trigger = SnapTrigger(center: center, output: output)
+
+        center.post(name: Notification.Name("dev.gustaf.Spaces.windowSnapped"), object: nil)
+        try await Task.sleep(for: .milliseconds(600))
+        center.post(name: Notification.Name("dev.gustaf.Spaces.windowSnapped"), object: nil)
+        try await Task.sleep(for: .milliseconds(150))
+
+        #expect(await mouse.played == [.bump, .bump])
+        withExtendedLifetime(trigger) {}
+    }
 }
 
 @MainActor

@@ -101,7 +101,7 @@ enum Snapshots {
         else { fail(#line) }
 
         let laptop = Trigger.allCases
-        let desktop = Trigger.allCases.filter { !$0.needsBattery }
+        let desktop = Trigger.allCases.filter { !$0.needsBattery && $0 != .windowSnapping }
         let scenarios: [(String, [Trigger], EKAuthorizationStatus, URL)] = [
             ("laptop", laptop, .notDetermined, fresh),
             ("desktop-set-up", desktop, .fullAccess, installed),
