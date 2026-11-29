@@ -193,11 +193,11 @@ Options+ may also hide per-plugin haptics or set strength to Off; Haptic can't s
 |---|---|
 | Menu bar | `NSStatusItem` + `NSMenu`, SF Symbol only |
 | Menu | amped's rows: a badge row, toggle rows, then Settings and Quit (below) |
-| Settings | One window, one grouped `Form`, no tabs |
+| Settings | One window with toolbar tabs General, Devices and Triggers (the `TabView` of rinse, amped and tape), each a grouped `Form` sized to its content |
 | Claude Code sheet | The settings.json diff and Install/Remove confirmation |
 | System prompts | Calendar full access, only when its trigger is turned on. Nothing else: no Input Monitoring, Accessibility or Bluetooth |
 
-No onboarding window, no notifications, no Dock icon (`LSUIElement`). First launch by the user opens Settings once, where the Devices section is the setup. Reopening the app (Finder, Spotlight) opens Settings, using rinse's app-menu workaround and its activation policy switch while Settings is open.
+No onboarding window, no notifications, no Dock icon (`LSUIElement`). First launch by the user opens Settings once, where the Devices tab is the setup. Reopening the app (Finder, Spotlight) opens Settings, using rinse's app-menu workaround and its activation policy switch while Settings is open.
 
 **Same as amped:** `NSStatusItem` + `NSMenu` with SwiftUI rows in `NSHostingView` items (amped's `StatusMenu` and `MenuRows`, copied with their sizes, highlight and switch), so Haptic's menu looks like its neighbours in the menu bar.
 
@@ -224,7 +224,9 @@ Haptics row: the menu bar symbol in an accent-coloured circle (grey while paused
 
 **Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Paused". It persists until resumed, and resuming plays one `tap` on the current device as confirmation (pausing plays nothing). It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
 
-### Settings (one window titled "Haptic Settings", about 480 pt wide)
+### Settings (toolbar tabs, 480 pt wide, the window titled by the selected tab)
+
+Tabs in order General (`gearshape`), Devices (`computermouse`), Triggers (`bolt`); the selected tab persists (`settingsTab`) and starts on Devices. The menu's problem row opens Settings on the tab with the fix: General while the agent needs approval, otherwise Devices.
 
 **Devices**
 
@@ -238,9 +240,9 @@ Test plays `click` on that device even when paused or not the current target.
 
 **Triggers**: one toggle per row of §10, labelled as in its first column. No haptic names, waveform or device pickers. A trigger whose hardware is absent (battery on a desktop) is hidden. Calendar off with access denied shows "Calendar access is off." with Open System Settings….
 
-**Claude Code**: one row, "Feel it when Claude Code needs you or finishes." with Set Up… / Remove… and a state: Not set up, Set up, Needs update (Haptic's handlers in the file differ from what this version would write: app moved or command shape changed). The button opens the diff sheet (§8). Hidden entirely when `~/.claude` doesn't exist.
+**Claude Code** (in the Triggers tab): one row, "Feel it when Claude Code needs you or finishes." with Set Up… / Remove… and a state: Not set up, Set up, Needs update (Haptic's handlers in the file differ from what this version would write: app moved or command shape changed). The button opens the diff sheet (§8). Hidden entirely when `~/.claude` doesn't exist.
 
-**General**: a "Haptic needs to run in the background." row with Open System Settings… (`SMAppService.openSystemSettingsLoginItems()`), shown only while the agent is `.requiresApproval`, Updates (rinse's section), a "Command-line tool" row and a footer line with the version. The row shows Installed with the path when `/opt/homebrew/bin/haptic` or `/usr/local/bin/haptic` resolves to this bundle's `Contents/Helpers/haptic`; otherwise Install… links `/usr/local/bin/haptic` to it (§7). Something else already at `/usr/local/bin/haptic` gets a Replace confirmation first; an error shows in the row's subtitle, a cancelled password prompt changes nothing.
+**General**: a "Haptic needs to run in the background." row with Open System Settings… (`SMAppService.openSystemSettingsLoginItems()`), shown only while the agent is `.requiresApproval`, a "Command-line tool" row, and a Version row (it becomes rinse's Updates section with the updater). The row shows Installed with the path when `/opt/homebrew/bin/haptic` or `/usr/local/bin/haptic` resolves to this bundle's `Contents/Helpers/haptic`; otherwise Install… links `/usr/local/bin/haptic` to it (§7). Something else already at `/usr/local/bin/haptic` gets a Replace confirmation first; an error shows in the row's subtitle, a cancelled password prompt changes nothing.
 
 Cut on purpose: default device, per-trigger waveform, intensity, rate limit, socket paths, a "show menu bar icon" switch (the icon is the only always-visible state), an About tab.
 

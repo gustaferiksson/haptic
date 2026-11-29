@@ -25,7 +25,7 @@ enum Snapshots {
         NSApp.setActivationPolicy(.prohibited)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let builtIn = DeviceStatus(kind: .trackpad, available: true, detail: "Built-in Trackpad")
-        let settings = [
+        let devices = [
             Scenario(name: "checking", state: .checking, target: nil),
             Scenario(name: "options-not-installed", state: .optionsNotInstalled, linked: false, target: nil),
             Scenario(name: "service-not-running", state: .serviceNotRunning, target: nil),
@@ -36,18 +36,22 @@ enum Snapshots {
             Scenario(name: "mouse-not-connected", mouseConnected: false, target: .trackpad, trackpad: builtIn),
             Scenario(name: "ready"),
             Scenario(name: "ready-no-trackpad", trackpad: DeviceStatus(kind: .trackpad, available: false, detail: "No Force Touch trackpad.")),
-            Scenario(name: "needs-approval", needsApproval: true),
+        ]
+        for scenario in devices {
+            let (haptics, bridge) = models(for: scenario)
+            await writeSettings(DevicesSettings(haptics: haptics, bridge: bridge), title: "Devices", name: "devices-\(scenario.name)", in: directory)
+        }
+        let general = [
+            Scenario(name: "cli-not-installed"),
             Scenario(name: "cli-installed", commandLineTool: .installed(path: "/opt/homebrew/bin/haptic")),
             Scenario(name: "cli-occupied", commandLineTool: .occupied),
+            Scenario(name: "needs-approval", needsApproval: true),
         ]
-        for scenario in settings {
-            let (haptics, bridge) = models(for: scenario)
-            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
-                NSApp.appearance = NSAppearance(named: appearance)
-                let file = directory.appending(path: "settings-\(scenario.name)-\(appearance == .aqua ? "light" : "dark").png")
-                guard await write(SettingsView(haptics: haptics, bridge: bridge), title: "Haptic Settings", to: file) else { fail(#line) }
-            }
+        for scenario in general {
+            let (haptics, _) = models(for: scenario)
+            await writeSettings(GeneralSettings(haptics: haptics), title: "General", name: "general-\(scenario.name)", in: directory)
         }
+        await writeSettings(TriggersSettings(), title: "Triggers", name: "triggers", in: directory)
 
         let magic = DeviceStatus(kind: .trackpad, available: true, detail: "Magic Trackpad")
         let menus = [
@@ -158,6 +162,14 @@ enum Snapshots {
         filled.draw(at: NSPoint(x: 8, y: ((size.height - template.size.height) / 2).rounded()), from: .zero, operation: .sourceOver, fraction: 1)
         NSGraphicsContext.restoreGraphicsState()
         return rep.representation(using: .png, properties: [:])
+    }
+
+    private static func writeSettings(_ tab: some View, title: String, name: String, in directory: URL) async {
+        for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+            NSApp.appearance = NSAppearance(named: appearance)
+            let file = directory.appending(path: "settings-\(name)-\(appearance == .aqua ? "light" : "dark").png")
+            guard await write(tab.frame(width: 480), title: title, to: file) else { fail(#line) }
+        }
     }
 
     private static func write(_ view: some View, title: String, to output: URL) async -> Bool {

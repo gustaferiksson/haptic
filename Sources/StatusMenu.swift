@@ -103,6 +103,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     @objc private func openProblem() {
         menu.cancelTracking()
+        UserDefaults.standard.set((haptics.needsApproval ? SettingsTab.general : .devices).rawValue, forKey: "settingsTab")
         showSettingsWindow()
     }
 
