@@ -31,6 +31,8 @@ public class HapticBridgePlugin : Plugin
 
     private static readonly String SocketPath = Path.Combine(SocketDir, "bridge.sock");
 
+    private readonly CancellationTokenSource _unloading = new();
+
     private Socket _listener;
 
     public override Boolean UsesApplicationApiOnly => true;
@@ -67,6 +69,7 @@ public class HapticBridgePlugin : Plugin
 
     public override void Unload()
     {
+        this._unloading.Cancel();
         this._listener?.Dispose();
         File.Delete(SocketPath);
     }
@@ -92,12 +95,12 @@ public class HapticBridgePlugin : Plugin
         {
             using var stream = new NetworkStream(client, ownsSocket: true);
             using var reader = new StreamReader(stream);
-            while (await reader.ReadLineAsync() is { } line)
+            while (await reader.ReadLineAsync(this._unloading.Token) is { } line)
             {
                 await stream.WriteAsync(Encoding.UTF8.GetBytes(this.Reply(line.Trim())));
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             this.Log.Warning(ex, "client failed");
         }
