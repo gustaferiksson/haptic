@@ -50,7 +50,14 @@ actor Player {
 
     func play(_ haptic: Haptic, on device: DeviceKind?) async -> Response {
         guard !paused else { return Response(ok: false, error: .paused) }
+        return await route(haptic, on: device)
+    }
 
+    func test(on kind: DeviceKind) async -> Response {
+        await route(.click, on: kind)
+    }
+
+    private func route(_ haptic: Haptic, on device: DeviceKind?) async -> Response {
         let devices = devices()
         var reasons: [String] = []
         for kind in DeviceKind.allCases where device == nil || device == kind {

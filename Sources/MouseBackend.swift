@@ -5,18 +5,19 @@ import os
 actor MouseBackend: HapticBackend {
     private let socketPath: String
     private var connection: Int32?
-    private var bridgeVersion = ""
 
     init(socketPath: String) {
         self.socketPath = socketPath
     }
 
     func availability() -> Availability {
-        guard let reply = request("hello"), reply.hasPrefix("ok HapticBridge ") else {
-            return .unavailable("The Logi Options+ bridge isn't running.")
-        }
-        bridgeVersion = String(reply.dropFirst("ok HapticBridge ".count))
-        return .available("MX Master 4 via HapticBridge \(bridgeVersion)")
+        guard let version = version() else { return .unavailable("The Logi Options+ bridge isn't running.") }
+        return .available("MX Master 4 via HapticBridge \(version)")
+    }
+
+    func version() -> String? {
+        guard let reply = request("hello"), reply.hasPrefix("ok HapticBridge ") else { return nil }
+        return String(reply.dropFirst("ok HapticBridge ".count))
     }
 
     nonisolated func duration(of haptic: Haptic) -> Duration {

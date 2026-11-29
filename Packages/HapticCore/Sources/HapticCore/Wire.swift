@@ -1,6 +1,6 @@
 public struct Request: Codable, Sendable {
     public enum Command: String, Codable, Sendable {
-        case play, status
+        case play, status, settings
     }
 
     public var v = 1

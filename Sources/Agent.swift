@@ -25,6 +25,11 @@ func startAgent(launchedBy launcher: Launcher) async -> Int32 {
         log.error("agent status \(agent.status.rawValue), kickstart failed")
         return 1
     }
+
+    if launcher == .user {
+        waitForControlSocket()
+        _ = try? sendControlRequest(Request(cmd: .settings))
+    }
     return 0
 }
 

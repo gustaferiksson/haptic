@@ -4,9 +4,11 @@ import os
 
 let monitor = DeviceMonitor()
 
+let mouse = MouseBackend(socketPath: bridgeSocketPath)
+
 let player = Player(
     version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "",
-    mouse: MouseBackend(socketPath: bridgeSocketPath),
+    mouse: mouse,
     trackpad: TrackpadBackend(),
     devices: { monitor.devices }
 )
@@ -18,6 +20,13 @@ enum Main {
     @MainActor
     static func main() {
         signal(SIGPIPE, SIG_IGN)
+
+        #if DEBUG
+        if let output = Snapshots.output {
+            Task { await Snapshots.capture(to: output) }
+            NSApplication.shared.run()
+        }
+        #endif
 
         if CommandLine.arguments.contains(startAgentArgument) { handOff(launchedBy: .cli) }
         let environment = ProcessInfo.processInfo.environment
@@ -48,7 +57,7 @@ enum Main {
     @MainActor
     private static func serve(listener: Int32) {
         log.info("serving \(Bundle.main.bundleIdentifier ?? "no bundle", privacy: .public) as pid \(getpid())")
-        let server = ControlServer(listener: listener, player: player)
+        let server = ControlServer(listener: listener, player: player) { await showSettingsWindow() }
         withExtendedLifetime(server) { HapticApp.main() }
     }
 }

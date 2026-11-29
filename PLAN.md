@@ -167,8 +167,8 @@ The bridge knows nothing about the vocabulary, routing or rate limits. `Unload` 
 
 Choose A: no extra dialogs, the bridge always matches the app, and it's proven. Its costs:
 
-- **Path stability.** Install only when Haptic runs from `/Applications`. Translocated or elsewhere: the button reads "Move Haptic to Applications First". On every launch, rewrite a link that points somewhere else.
-- **Dangling link** after the app is trashed without the cask: the Logi Plugin Service then fails to load one plugin at startup. Behaviour unverified (layer 3 test: point a link at a missing folder and restart the service).
+- **Path stability.** Install only when Haptic runs from `/Applications`. Translocated or elsewhere: Connect… is disabled and the row reads "Move Haptic to the Applications folder to use your mouse." On every launch, rewrite a link that points somewhere else.
+- **Dangling link** after the app is trashed without the cask: measured in layer 3 with a reload (not a service restart), the service logs "Cannot load plugin 'hapticbridge' because plugin package directory does not exist" in `HapticBridge.log` and keeps running; Haptic then shows "The Logi Options+ bridge didn't start." Startup with a dangling link is still untested.
 - **Swap under a loaded DLL**: rinse's updater swap script (`mv` target to backup, `mv` staged to target, `rm -rf` backup, verified) unlinks the old DLL while the service has it loaded. An unlinked file stays readable to the process that holds it, so the old bridge keeps working until the reload; whether the service re-reads it lazily is unverified (layer 3: update with the bridge loaded).
 - Fallback to B if a future Logi Plugin Service stops honouring links.
 - Cleanup: the spike's live `HapticSpike.link` points into a scratchpad a reboot can clear. Layer 0 removes it once its measurements are done; Connect also deletes it if present.
@@ -203,7 +203,7 @@ No onboarding window, no notifications, no Dock icon (`LSUIElement`). First laun
 
 ### Menu bar icon
 
-One SF Symbol, template, in the system extras' weight. Paused swaps to a slashed or dimmed variant. Candidates to render and pick from (§14): `hand.tap`, `waveform.path`, `dot.radiowaves.left.and.right`. Accessibility label "Haptic" / "Haptic, paused".
+`sensor.radiowaves.left.and.right` (decided), template, drawn with variable value 1; paused draws it at 0, so the ring stays solid and the waves dim. One constant, `menuBarSymbol`. Accessibility label "Haptic" / "Haptic, paused".
 
 ### Menu
 
@@ -216,7 +216,7 @@ Settings…                     ⌘,
 Quit Haptic                   ⌘Q
 ```
 
-Status line: "Using MX Master 4", "Using Trackpad", "Using Magic Trackpad" or "No haptic device". When the mouse needs fixing (§5 states), an enabled second line says what ("Logi Options+ Isn't Running…") and opens Settings. A trackpad-only user, who never connects the bridge, never sees it. No test or device items: Settings has Test, and routing is automatic.
+Status line: "Using MX Master 4", "Using Built-in Trackpad", "Using Magic Trackpad", "Using Built-in Trackpad and Magic Trackpad" or "No haptic device". When the mouse needs fixing (§5 states), an enabled second line says what ("Logi Options+ Isn't Running…") and opens Settings. A trackpad-only user, who never connects the bridge, never sees it. No test or device items: Settings has Test, and routing is automatic.
 
 **Pause Haptics** is the in-the-moment silence (meetings). Its label changes to Resume Haptics instead of a checkmark (HIG, changeable menu labels). It persists until resumed. It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
 
@@ -246,7 +246,7 @@ There is no Open at login setting. The agent (§1) replaces it: launchd starts H
 
 | Case | Behaviour |
 |---|---|
-| User launches the app, agent not running | The launched copy registers if needed, starts the agent with `launchctl kickstart` and exits (§1). Layer 3 adds a request that says a user launched it: the agent opens Settings on the first such request, then records it; later ones show nothing |
+| User launches the app, agent not running | The launched copy registers if needed, starts the agent with `launchctl kickstart`, sends a `settings` request (the agent opens Settings, as on a reopen) and exits (§1) |
 | User launches the app, agent running | LaunchServices reopens the running agent (unverified that it treats a launchd-spawned process as the running instance, §14): open Settings |
 | CLI or Claude hook | When `haptic.sock` doesn't answer, the CLI runs its app bundle's executable with `--start-agent` and waits for its exit code: that copy registers if needed and kickstarts the agent, never opens System Settings or Settings, and doesn't count as the first launch |
 | URL or Intent | Delivered to the running agent; when none runs, see §14 |
@@ -318,7 +318,7 @@ Toggles only, one per row (a display or power row covers connect and disconnect)
 
 | Trigger | API (verified in SDK headers) | Haptic | Default |
 |---|---|---|---|
-| Switching Spaces | `NSWorkspace.activeSpaceDidChangeNotification` (NSWorkspace.h, 10.6) | `click` | On |
+| Switching Spaces (built in layer 3) | `NSWorkspace.activeSpaceDidChangeNotification` (NSWorkspace.h, 10.6); fires on the leading edge, ignores repeats within 200 ms (several displays) and the 2 s after launch or wake; logs the notification-to-accepted delay (category `spaces`) | `click` | On |
 | Connecting a display | `CGDisplayRegisterReconfigurationCallback` with `kCGDisplayAddFlag` / `kCGDisplayRemoveFlag` (CGDisplayConfiguration.h) | `notify` / `bump` | On |
 | Connecting power | `kIOPSNotifyPowerSource` notify key + `IOPSGetProvidingPowerSourceType` (IOPowerSources.h) | `tap` / `bump` | On (laptops) |
 | Low battery | `kIOPSNotifyLowBattery` + `IOPSGetBatteryWarningLevel` (IOPowerSources.h) | `warning` | On (laptops) |
@@ -385,7 +385,7 @@ Each layer works end to end before the next starts. Tests sit where modules meet
 | 0. Measure (spike) | Nothing new. `rate.sh` at 50, 100, 150, 250 ms per waveform; each waveform's felt length; whether raises queue or drop; whether a raise reaches a sleeping mouse (Bluetooth and Bolt) and whether a sleeping Bluetooth mouse stays in the IORegistry; whether Options+ lists the events or can disable them; why the log says "30 events added" for 15; service restart behaviour; `logiplugintool devmode` state | Numbers recorded in `docs/flow.md` §2 and §3; spike link removed |
 | 1. CLI → app → mouse | First: prove socket activation for the `SMAppService` agent with `BundleProgram` (proved, then dropped: §14 Q1). Then `HapticCore` (vocabulary, wire protocol), `HapticBridge` + `Bridge/build.sh`, app with `MenuBarExtra` running as the agent, `ControlServer`, `MouseBackend`, `Player` (mouse only), CLI `play`, `list` and `status`, bridge installed by hand via `.link` | `haptic play attention` buzzes the MX Master 4 from a cold start (the CLI starts the agent) |
 | 2. Trackpad and routing | `TrackpadBackend` (MTActuator), `DeviceMonitor` (HID, multitouch, clamshell), automatic routing and limiter. Feel pass over IDs 1 to 16 and the §3 sequences | Built (routing, limiter, monitor; routing tests with fake backends and a fake snapshot). Feel pass: `Scripts/feel.sh`. Done when: lid closed: plays on mouse; receiver unplugged + lid open: trackpad; `--device` overrides; table rewritten from the feel pass |
-| 3. Bridge lifecycle and Settings | Connect / reload / version check, the §5 state table, Settings window, menu, Test buttons, agent approval state, `-settingsSnapshot` render hook (tape's pattern) | Every §5 state reproduced and rendered; dangling-link behaviour known |
+| 3. Bridge lifecycle and Settings | Connect / reload / version check, the §5 state table, Settings window, menu, Test buttons, agent approval state, `-settingsSnapshot` render hook (tape's pattern), and the Switching Spaces trigger pulled forward from layer 4 | Built. `Haptic -settingsSnapshot <dir>` on a Debug build renders Settings for every §5 state (light and dark), an imitation of the menu drawn from its real `NSHostingMenu` items (plus a printed outline), and the menu bar symbol on and paused. Live: Ready, Bridge not installed (link moved), Starting and Bridge didn't load (link at a missing folder) reproduced and logged under category `bridge`; Options+ not installed and not running only rendered (quitting the service wasn't done) |
 | 4. Integrations | URL scheme, App Intents, Claude hooks installer and sheet, built-in triggers, Calendar permission flow | Each surface plays through the same `Player` path; first-launch rule holds for URL and Intent launches |
 | 5. Ship | Icon, updater, cask, CI, README | A tagged release installs via the cask and updates itself |
 
@@ -416,7 +416,7 @@ Each is one new `HapticBackend` type plus one column in §3; none is v1.
 7. **Private API.** MultitouchSupport can change in any macOS update; `dlsym` limits the damage to trackpads going unavailable.
 8. **Claude double fire.** Whether a permission prompt fires both `PermissionRequest` and `Notification` `permission_prompt`; the mapping uses only Notification. Also whether `claude -p` runs should buzz on Stop (they will).
 9. **LaunchServices and the agent.** Whether LaunchServices treats the launchd-spawned process as the running Haptic, so a Finder launch, a `haptic://` URL or an App Intent goes to it instead of starting a second copy. When no agent runs, a URL or Intent starts a copy launchd didn't spawn; how that copy hands the request to the agent (forward over `haptic.sock`, then exit) is undecided (layer 4).
-10. **Menu bar symbol**, to pick from a rendered sheet (hue is decided: graphite, §11).
+10. **Menu bar symbol (resolved):** `sensor.radiowaves.left.and.right`, variable value for paused (§6).
 11. **Respawn throttle (measured, Developer ID build, macOS 27).** launchd won't spawn a job sooner than 10 s after its previous spawn (`minimum runtime = 10`), and `launchctl kickstart` doesn't bypass it. After a clean exit 0 within 10 s of the spawn, kickstart returned 0 and the socket answered 8.1 s later, 10 s after that spawn; `haptic status` took 8.1 s end to end and succeeded. Kickstart 11 s after such an exit: socket live in 0.10 s. So a Quit after more than 10 s of running restarts at once, and only a Quit within 10 s of a start waits out the rest. Exited with 0, the job stayed down for 15 s (`SuccessfulExit` false); SIGKILL respawned it at once. `ThrottleInterval` could shorten the window; untested. The unregistered path also works: after `launchctl bootout` (kickstart then exits 113), `haptic status` opened the app bundle, which registered the agent, and answered in 0.58 s.
 12. **Running from login (decided: `RunAtLoad` true).** `register()` starts the agent at once (launchd logged "Submit job succeeded", the agent served 30 ms later). Starting at login is expected from the key but unverified until the next login.
 13. **`register()` after a plist change (resolved).** Rebuilding with `CFBundleVersion` 2 and a plist without `Sockets`, `register()` on the `.enabled` job kept `parent bundle version = 1` and the old `Sockets` entry. Fix (§1): on a build change the launched copy awaits `unregister()` then calls `register()`, verified with `launchctl print`, with bootout plus `register()` as a fallback. Verified with Developer ID builds: build 4 with an `EnvironmentVariables` marker, then build 5 without it; each `Haptic --start-agent` exited 0 in 0.4 to 0.6 s, the live job showed the new `parent bundle version` and gained then lost the marker, `haptic status` answered, and the fallback never ran. After a manual `launchctl bootout`, `haptic status` re-registered and answered in 0.19 s. amped's "unregister then register left it unregistered" didn't reproduce here, likely because it didn't await `unregister()`.

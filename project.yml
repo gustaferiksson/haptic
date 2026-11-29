@@ -31,6 +31,10 @@ targets:
           copyFiles:
             destination: wrapper
             subpath: Contents/Library/LaunchAgents
+    postCompileScripts:
+      - name: Bundle HapticBridge
+        script: rsync -a --delete "$SRCROOT/Bridge/dist/" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/HapticBridge/"
+        basedOnDependencyAnalysis: false
     dependencies:
       - package: HapticCore
       - target: HapticCLI
@@ -43,6 +47,7 @@ targets:
         PRODUCT_NAME: Haptic
         PRODUCT_BUNDLE_IDENTIFIER: dev.gustaf.Haptic
         ENABLE_HARDENED_RUNTIME: YES
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         COMBINE_HIDPI_IMAGES: YES
     info:
@@ -82,6 +87,7 @@ targets:
       - path: Sources/Player.swift
       - path: Sources/ControlServer.swift
       - path: Sources/MouseBackend.swift
+      - path: Sources/SpaceTrigger.swift
     dependencies:
       - package: HapticCore
       - target: HapticCLI

@@ -25,13 +25,7 @@ func send(_ request: Request) -> Response {
     if started == needsApprovalExitCode { finish(1, "Haptic isn't allowed to run in the background. Open Haptic to allow it in System Settings.") }
     guard started == 0 else { finish(1, unreachable) }
 
-    for _ in 0..<100 {
-        if let fd = try? connectUnixSocket(path: controlSocketPath, timeout: 1) {
-            close(fd)
-            break
-        }
-        usleep(50_000)
-    }
+    waitForControlSocket()
     guard let response = try? sendControlRequest(request) else { finish(1, unreachable) }
     return response
 }

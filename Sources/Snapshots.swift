@@ -1,0 +1,203 @@
+#if DEBUG
+import AppKit
+import HapticCore
+import SwiftUI
+
+@MainActor
+enum Snapshots {
+    nonisolated static let output = UserDefaults.standard.string(forKey: "settingsSnapshot").map { URL(filePath: $0, directoryHint: .isDirectory) }
+
+    private struct Scenario {
+        var name: String
+        var state = BridgeState.ready
+        var linked = true
+        var canConnect = true
+        var mouseConnected = true
+        var target: DeviceKind? = .mouse
+        var trackpad = DeviceStatus(kind: .trackpad, available: false, detail: "The built-in trackpad is unavailable while the lid is closed.")
+        var needsApproval = false
+        var paused = false
+    }
+
+    static func capture(to directory: URL) async -> Never {
+        NSApp.setActivationPolicy(.prohibited)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let builtIn = DeviceStatus(kind: .trackpad, available: true, detail: "Built-in Trackpad")
+        let settings = [
+            Scenario(name: "checking", state: .checking, target: nil),
+            Scenario(name: "options-not-installed", state: .optionsNotInstalled, linked: false, target: nil),
+            Scenario(name: "service-not-running", state: .serviceNotRunning, target: nil),
+            Scenario(name: "bridge-not-installed", state: .notInstalled, linked: false, target: .trackpad, trackpad: builtIn),
+            Scenario(name: "bridge-not-installed-outside-applications", state: .notInstalled, linked: false, canConnect: false, target: .trackpad, trackpad: builtIn),
+            Scenario(name: "bridge-starting", state: .starting, target: nil),
+            Scenario(name: "bridge-didnt-load", state: .didNotLoad, target: nil),
+            Scenario(name: "mouse-not-connected", mouseConnected: false, target: .trackpad, trackpad: builtIn),
+            Scenario(name: "ready"),
+            Scenario(name: "ready-no-trackpad", trackpad: DeviceStatus(kind: .trackpad, available: false, detail: "No Force Touch trackpad.")),
+            Scenario(name: "needs-approval", needsApproval: true),
+        ]
+        for scenario in settings {
+            let (haptics, bridge) = models(for: scenario)
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                NSApp.appearance = NSAppearance(named: appearance)
+                let file = directory.appending(path: "settings-\(scenario.name)-\(appearance == .aqua ? "light" : "dark").png")
+                guard await write(SettingsView(haptics: haptics, bridge: bridge), title: "Haptic Settings", to: file) else { fail(#line) }
+            }
+        }
+
+        let magic = DeviceStatus(kind: .trackpad, available: true, detail: "Magic Trackpad")
+        let menus = [
+            Scenario(name: "mouse"),
+            Scenario(name: "trackpad", mouseConnected: false, target: .trackpad, trackpad: magic),
+            Scenario(name: "paused", paused: true),
+            Scenario(name: "service-not-running", state: .serviceNotRunning, target: .trackpad, trackpad: builtIn),
+            Scenario(name: "no-device", state: .notInstalled, linked: false, target: nil),
+        ]
+        for scenario in menus {
+            let (haptics, bridge) = models(for: scenario)
+            let menu = NSHostingMenu(rootView: HapticMenu(haptics: haptics, bridge: bridge))
+            try? await Task.sleep(for: .milliseconds(100))
+            print("menu-\(scenario.name):")
+            for item in menu.items {
+                print("  \(outline(of: item))")
+            }
+            for appearance in [NSAppearance.Name.aqua, .darkAqua] {
+                NSApp.appearance = NSAppearance(named: appearance)
+                let file = directory.appending(path: "menu-\(scenario.name)-\(appearance == .aqua ? "light" : "dark").png")
+                guard await write(imitation(of: menu), to: file) else { fail(#line) }
+            }
+        }
+
+        for (name, value) in [("on", 1.0), ("paused", 0.0)] {
+            guard let symbol = NSImage(systemSymbolName: menuBarSymbol, variableValue: value, accessibilityDescription: nil)?
+                .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: NSFont.menuBarFont(ofSize: 0).pointSize, weight: .regular))
+            else { fail(#line) }
+            for (bar, glyph, suffix) in [(NSColor(white: 0.93, alpha: 1), NSColor.black, "light"), (NSColor(white: 0.12, alpha: 1), .white, "dark")] {
+                guard let png = menuBar(symbol, bar: bar, glyph: glyph) else { fail(#line) }
+                try? png.write(to: directory.appending(path: "label-\(name)-\(suffix)@2x.png"))
+            }
+        }
+        exit(0)
+    }
+
+    private static func models(for scenario: Scenario) -> (Haptics, Bridge) {
+        let haptics = Haptics()
+        haptics.paused = scenario.paused
+        haptics.mouseConnected = scenario.mouseConnected
+        haptics.needsApproval = scenario.needsApproval
+        let mouse = DeviceStatus(kind: .mouse, available: scenario.target == .mouse, detail: "MX Master 4 via HapticBridge 0.1.0")
+        haptics.status = Status(version: "0.1", paused: scenario.paused, target: scenario.target, devices: [mouse, scenario.trackpad])
+        let bridge = Bridge(mouse: MouseBackend(socketPath: "/dev/null"))
+        bridge.state = scenario.state
+        bridge.linked = scenario.linked
+        bridge.canConnect = scenario.canConnect
+        return (haptics, bridge)
+    }
+
+    private static func outline(of item: NSMenuItem) -> String {
+        if item.isSeparatorItem { return "──" }
+        let details = [
+            item.keyEquivalent.isEmpty ? nil : "⌘\(item.keyEquivalent.uppercased())",
+            item.isEnabled ? nil : "disabled",
+        ].compactMap { $0 }
+        return "\(item.title)\(details.isEmpty ? "" : " (\(details.joined(separator: ", ")))")"
+    }
+
+    // An imitation drawn from the real NSMenuItems: off screen AppKit can't draw a standard menu.
+    private static func imitation(of menu: NSMenu) -> NSWindow {
+        let width: CGFloat = 240
+        let rows = menu.items.map { item -> NSView in
+            guard !item.isSeparatorItem else {
+                let separator = NSBox(frame: NSRect(x: 0, y: 0, width: width - 24, height: 12))
+                separator.boxType = .separator
+                return separator
+            }
+            let row = NSView(frame: NSRect(x: 0, y: 0, width: width - 24, height: 24))
+            let title = NSTextField(labelWithString: item.title)
+            title.font = .menuFont(ofSize: 0)
+            title.textColor = item.isEnabled ? .labelColor : .disabledControlTextColor
+            title.frame = NSRect(x: 0, y: 4, width: width - 24, height: 16)
+            row.addSubview(title)
+            if !item.keyEquivalent.isEmpty {
+                let key = NSTextField(labelWithString: "⌘\(item.keyEquivalent.uppercased())")
+                key.font = .menuFont(ofSize: 0)
+                key.textColor = .secondaryLabelColor
+                key.alignment = .right
+                key.frame = NSRect(x: width - 80, y: 4, width: 48, height: 16)
+                row.addSubview(key)
+            }
+            return row
+        }
+        let height = rows.map(\.frame.height).reduce(12, +)
+        let background = NSVisualEffectView(frame: NSRect(x: 0, y: 0, width: width, height: height))
+        background.material = .menu
+        background.state = .active
+        var top = height - 6
+        for row in rows {
+            row.setFrameOrigin(NSPoint(x: 12, y: top - row.frame.height))
+            background.addSubview(row)
+            top -= row.frame.height
+        }
+        let window = UnconstrainedWindow(contentRect: background.frame, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.contentView = background
+        return window
+    }
+
+    // Fills the template the way the menu bar does (.sourceAtop keeps its alpha), on a 24 pt bar at 2x.
+    private static func menuBar(_ template: NSImage, bar: NSColor, glyph: NSColor) -> Data? {
+        let size = NSSize(width: template.size.width + 16, height: 24)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width * 2), pixelsHigh: Int(size.height * 2), bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = size
+        let filled = NSImage(size: template.size, flipped: false) { rect in
+            template.draw(in: rect)
+            glyph.setFill()
+            rect.fill(using: .sourceAtop)
+            return true
+        }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        bar.setFill()
+        NSRect(origin: .zero, size: size).fill()
+        filled.draw(at: NSPoint(x: 8, y: ((size.height - template.size.height) / 2).rounded()), from: .zero, operation: .sourceOver, fraction: 1)
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
+    }
+
+    private static func write(_ view: some View, title: String, to output: URL) async -> Bool {
+        let window = UnconstrainedWindow(contentViewController: NSHostingController(rootView: view))
+        window.styleMask = [.titled, .closable]
+        window.title = title
+        return await write(window, to: output)
+    }
+
+    private static func write(_ window: NSWindow, to output: URL) async -> Bool {
+        window.appearance = NSApp.appearance
+        window.setFrameOrigin(NSPoint(x: -10000, y: -10000))
+        window.orderFrontRegardless()
+        try? await Task.sleep(for: .seconds(1))
+        guard !NSScreen.screens.contains(where: { $0.frame.intersects(window.frame) }) else { fail(#line) }
+        guard let image = image(of: window),
+              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { return false }
+        window.orderOut(nil)
+        return (try? png.write(to: output)) != nil
+    }
+
+    // cacheDisplay skips Liquid Glass; CGWindowListCreateImage is SDK-obsoleted but still exported and captures own windows without Screen Recording.
+    private static func image(of window: NSWindow) -> CGImage? {
+        typealias CreateImage = @convention(c) (CGRect, CGWindowListOption, CGWindowID, CGWindowImageOption) -> Unmanaged<CGImage>?
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage") else { return nil }
+        let create = unsafeBitCast(symbol, to: CreateImage.self)
+        return create(.null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming, .bestResolution])?.takeRetainedValue()
+    }
+
+    private static func fail(_ line: Int) -> Never {
+        FileHandle.standardError.write(Data("snapshot failed at line \(line)\n".utf8))
+        exit(1)
+    }
+}
+
+private final class UnconstrainedWindow: NSWindow {
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+}
+#endif

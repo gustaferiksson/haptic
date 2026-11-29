@@ -7,10 +7,13 @@ final class DeviceMonitor: Sendable {
 
     private let rootDomain = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
     private let current = Mutex(Devices(mouseConnected: false, trackpads: [], lidClosed: false))
+    private let changed: AsyncStream<Void>.Continuation
+    let changes: AsyncStream<Void>
 
     var devices: Devices { current.withLock { $0 } }
 
     init() {
+        (changes, changed) = AsyncStream.makeStream(bufferingPolicy: .bufferingNewest(1))
         let port = IONotificationPortCreate(kIOMainPortDefault)
         IONotificationPortSetDispatchQueue(port, DispatchQueue(label: "dev.gustaf.Haptic.devices"))
         let context = Unmanaged.passUnretained(self).toOpaque()
@@ -47,6 +50,7 @@ final class DeviceMonitor: Sendable {
         let lidClosed = IORegistryEntryCreateCFProperty(rootDomain, "AppleClamshellState" as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue() as? Bool == true
 
         current.withLock { $0 = Devices(mouseConnected: mouseConnected, trackpads: trackpads, lidClosed: lidClosed) }
+        changed.yield()
     }
 
     private static func logitechMatching() -> CFMutableDictionary {
