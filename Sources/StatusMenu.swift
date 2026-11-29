@@ -45,10 +45,19 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         let hapticsItem = rowItem(Self.hapticsItem, "Haptics", #selector(togglePaused), HapticsRow(haptics: haptics, highlight: highlight))
         let problemItems = problem.map { [rowItem(Self.problemItem, $0, #selector(openProblem), ProblemRow(title: $0, highlight: highlight))] } ?? []
-        menu.items = [hapticsItem] + problemItems + [
+        var items = [hapticsItem] + problemItems + [
             .separator(),
             rowItem(Self.switchingSpacesItem, "Switching Spaces", #selector(toggleSwitchingSpaces), SwitchingSpacesRow(highlight: highlight)),
             .separator(),
+        ]
+        if NSEvent.modifierFlags.contains(.option) {
+            let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+            let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+            let info = NSMenuItem(title: "Haptic \(version) (\(build))", action: nil, keyEquivalent: "")
+            info.isEnabled = false
+            items += [info, .separator()]
+        }
+        menu.items = items + [
             actionItem("Haptic Settings…", #selector(openSettings), key: ","),
             actionItem("Quit Haptic", #selector(NSApplication.terminate(_:)), key: "q", target: NSApp),
         ]
