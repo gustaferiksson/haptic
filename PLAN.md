@@ -34,7 +34,7 @@ Triggers   ─┘
 | `ControlServer` | Serves the CLI on `haptic.sock`, which the agent creates and listens on itself |
 | `haptic` CLI | Parses arguments, sends one request (starting the agent when nothing answers), prints the answer |
 | `HapticBridge` | A minimal C# Logi Actions plugin that raises one plugin event per waveform name it reads |
-| `HapticCore` (local Swift package) | Pure logic shared by app and CLI: vocabulary (with each name's trackpad sequence), wire protocol, socket helpers; later ordered JSON + Claude hooks merge |
+| `HapticCore` (local Swift package) | Pure logic shared by app and CLI: vocabulary (with each name's trackpad sequence), wire protocol, socket helpers, ordered JSON, the Claude hooks merge and its line diff |
 
 **Socket ownership.** Both sockets live in `~/Library/Application Support/Haptic/` (directory 0700, sockets 0600, same pattern as the spike).
 
@@ -213,14 +213,14 @@ No onboarding window, no notifications, no Dock icon (`LSUIElement`). First laun
 (!) Logi Options+ Isn't Running   only when something needs fixing; opens Settings
     Open Haptic Settings to fix
 ──
-Switching Spaces            [on]
-──
 Install Haptic 0.x and Relaunch   only when an update is staged
 Haptic Settings…              ⌘,
 Quit Haptic                   ⌘Q
 ```
 
 Haptics row: the menu bar symbol in an accent-coloured circle (grey while paused), subtitle "On · MX Master 4", "On · Built-in Trackpad", "On · Magic Trackpad", "On · No haptic device" or "Paused". When something needs fixing, a second badge row says what ("Allow Haptic in the Background" while the agent needs approval; once the link exists, the mouse's §5 states such as "Logi Options+ Isn't Running") and opens Settings. A trackpad-only user, who never connects the bridge, never sees the mouse ones. No test or device items: Settings has Test, and routing is automatic.
+
+No trigger toggles: they appear in the menu only while there are 3 or fewer (§10), and every Mac has at least 4 (Switching Spaces, Connecting a display, Calendar events starting, Ejecting a disk), so the rule resolves to none and the layer 3 Switching Spaces row was removed.
 
 **Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Paused". It persists until resumed, and resuming plays one `tap` on the current device as confirmation (pausing plays nothing). It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
 
@@ -238,9 +238,9 @@ Tabs in order General (`gearshape`), Devices (`computermouse`), Triggers (`bolt`
 
 Test plays `click` on that device even when paused or not the current target.
 
-**Triggers**: one toggle per row of §10, labelled as in its first column. No haptic names, waveform or device pickers. A trigger whose hardware is absent (battery on a desktop) is hidden. Calendar off with access denied shows "Calendar access is off." with Open System Settings….
+**Triggers**: one toggle per row of §10, labelled as in its first column. No haptic names, waveform or device pickers. A trigger whose hardware is absent (battery on a desktop) is hidden. Calendar with access denied or restricted shows "Calendar access is off." with Open System Settings… in place of its toggle; turning it on asks for access (only then), and a refusal leaves it off.
 
-**Claude Code** (in the Triggers tab): one row, "Feel it when Claude Code needs you or finishes." with Set Up… / Remove… and a state: Not set up, Set up, Needs update (Haptic's handlers in the file differ from what this version would write: app moved or command shape changed). The button opens the diff sheet (§8). Hidden entirely when `~/.claude` doesn't exist.
+**Claude Code** (in the Triggers tab): one row titled Claude Code whose subtitle and button follow the state: Not set up ("Feel it when Claude Code needs you or finishes.", Set Up…), Set up ("Plays when Claude Code needs you or finishes.", Remove…), Needs update (Haptic's handlers in the file differ from what this version would write, for example the app moved: Update…). Invalid JSON or a `hooks` value of the wrong shape shows the problem with Show in Finder. The button opens the diff sheet (§8). Hidden entirely when `~/.claude` doesn't exist.
 
 **General**: a "Haptic needs to run in the background." row with Open System Settings… (`SMAppService.openSystemSettingsLoginItems()`), shown only while the agent is `.requiresApproval`, a "Command-line tool" row, and a Version row (it becomes rinse's Updates section with the updater). The row shows Installed with the path when `/opt/homebrew/bin/haptic` or `/usr/local/bin/haptic` resolves to this bundle's `Contents/Helpers/haptic`; otherwise Install… links `/usr/local/bin/haptic` to it (§7). Something else already at `/usr/local/bin/haptic` gets a Replace confirmation first; an error shows in the row's subtitle, a cancelled password prompt changes nothing.
 
@@ -278,7 +278,7 @@ haptic status [--json]           version, paused, current target, bridge state, 
 
 ## 8. Claude Code hooks
 
-Fixed mapping, matched by Claude Code itself (`matcher` on Notification types), one `haptic play` per entry, `async: true` so Claude never waits (in Claude Code's docs; no handler in this Mac's settings uses it yet, so layer 4 confirms it). Haptic doesn't parse hook stdin.
+Fixed mapping, matched by Claude Code itself (`matcher` on Notification types), one `haptic play` per entry, `async: true` so Claude never waits (Claude Code's hooks reference: "runs in the background without blocking"; not yet seen in a live session). Haptic doesn't parse hook stdin.
 
 | Event | Matcher | Haptic |
 |---|---|---|
@@ -287,22 +287,24 @@ Fixed mapping, matched by Claude Code itself (`matcher` on Notification types), 
 | `Stop` | (none) | `success` |
 | `StopFailure` | (none) | `failure` |
 
-Each handler: `{"type": "command", "command": "'/Applications/Haptic.app/Contents/Helpers/haptic' play attention --quiet 2>/dev/null; exit 0", "async": true}`. The redirect and `exit 0` keep a hook silent after Haptic is deleted without Remove; the path still matches step 3. `PermissionRequest` is left out so a permission prompt can't buzz twice (§14 Q8). Tool events are left out: they fire constantly.
+Each handler: `{"type": "command", "command": "'/Applications/Haptic.app/Contents/Helpers/haptic' play attention --quiet 2>/dev/null; exit 0", "async": true}`. The redirect and `exit 0` keep a hook silent after Haptic is deleted without Remove; the path still matches step 3. `PermissionRequest` is left out so a permission prompt can't buzz twice (§14 Q8). Tool events are left out: they fire constantly. The reference also lists `agent_needs_input` and `elicitation_url_dialog` among Notification types; they stay out until it's clear whether they overlap `permission_prompt`.
 
 **Merge into `~/.claude/settings.json`** (user level only; the file already has hooks on 10 events here):
 
-1. Read the file. Missing: start from `{}`. Invalid JSON: refuse, say so, offer Reveal in Finder. Symlink: edit the target.
-2. Parse into an order-preserving JSON value (HapticCore), so untouched keys keep their order and formatting stays 2-space.
-3. Remove Haptic's own handlers: any handler whose `command` contains `/Haptic.app/Contents/Helpers/haptic`; drop a matcher group left empty by that. Never touch anything else.
+1. Read the file. Missing: start from `{}`. Invalid JSON, or `hooks` that isn't an object or an event that isn't an array: refuse, say so, offer Show in Finder. Symlink: edit the target.
+2. Parse with HapticCore's own strict parser into an order-preserving value (Foundation's `JSONSerialization` and `JSONDecoder` accept trailing commas, which Claude Code rejects). Strings and numbers keep their source text, the indent comes from the file and the trailing newline is kept, so a file in Claude Code's layout (`JSON.stringify` with 2 spaces plus a newline, as here) renders back byte for byte; any other layout is rewritten in that one, which the diff shows.
+3. Remove Haptic's own handlers: any handler whose `command` contains `/Haptic.app/Contents/Helpers/haptic`; drop a matcher group left empty by that, and an event or the `hooks` object only when that removal emptied it. Never touch anything else.
 4. Install: append one matcher group per row above to each event's array.
-5. Show the sheet: a unified diff of before and after (monospaced, added lines green, removed red), with Install / Remove and Cancel.
-6. On confirm, re-read and compare a hash with step 1. Changed: recompute and show the sheet again. Unchanged: copy the original to `settings.json.haptic-backup` (one, overwritten), write to a temp file in the same folder and rename over.
+5. Show the sheet: a diff of before and after with 3 lines of context and ⋯ between hunks (monospaced, added lines green, removed red), with Set Up / Remove and Cancel.
+6. On confirm, re-read and compare the bytes with step 1. Changed: recompute and show the sheet again, saying the file changed. Unchanged: copy the original to `settings.json.haptic-backup` (one, overwritten), write to a temp file in the same folder with the original's mode and rename over.
+
+`ClaudeHooksTests` covers this on fixture files (install then remove returns the original bytes, idempotent reinstall, key order and foreign handlers, invalid JSON and wrong shapes refused, a change between diff and confirm, mode, backup, symlink, missing file). Install then remove on a copy of this Mac's real settings.json also returned identical bytes; the real file itself has not been written.
 
 Remove is the same flow with step 4 skipped. "Needs update" is a reinstall. A cask uninstall leaves the hooks (silent, see above) and the backup file in `~/.claude`; only Remove takes them out, and `zap` never touches `~/.claude`.
 
 ## 9. URL scheme and App Intents
 
-**URL** (`haptic://`, handled in the app delegate; never opens a window, invalid input is a logged no-op):
+**URL** (`haptic://`, handled in the app delegate; never opens a window, invalid input is a logged no-op under category `url`):
 
 ```
 haptic://play/<name>[?device=mouse|trackpad]
@@ -314,25 +316,28 @@ Browsers ask before opening a custom scheme, and the worst a link can do is buzz
 
 | Intent | Parameters | Notes |
 |---|---|---|
-| Play Haptic | Haptic (`AppEnum` of the 10 names), Device (optional: Mouse, Trackpad; empty means automatic) | `openAppWhenRun = false` |
+| Play Haptic | Haptic (`AppEnum` of the 10 names), Device (optional: Mouse, Trackpad; empty means automatic) | `supportedModes = .background` (`openAppWhenRun` is deprecated in 26) |
 
-An `AppShortcutsProvider` exposes Play Haptic with one phrase. A Shortcuts automation (Focus, time, app, battery) running Play Haptic covers what the built-in triggers don't.
+The two `AppEnum`s (`HapticName`, `HapticDevice`) mirror `Haptic` and `DeviceKind` in the app target: the metadata extractor rejects enums from another module ("enums implemented in an imported framework or library are not supported"). An `AppShortcutsProvider` exposes Play Haptic with one phrase.
+
+**Which process plays.** The agent checks in with LaunchServices as a running `UIElement` app (`lsappinfo`), so a URL goes to it while it runs (verified: `open -g haptic://play/nope` logged in the agent's pid, one process, nothing came forward), and it plays through its own `Player`. A copy LaunchServices starts when no agent runs (`LaunchDelegate`) never opens Settings for a URL or intent launch (`launchIsDefaultUserInfoKey` false, or a URL arrived): it forwards each request by running the bundled CLI with `--quiet`, which starts the agent the CLI's way, and exits after 10 s. A user's launch still hands off as before. A Shortcuts automation (Focus, time, app, battery) running Play Haptic covers what the built-in triggers don't.
 
 ## 10. Built-in triggers
 
-Trigger toggles appear in the menu only while there are 3 or fewer; with more, they live in Settings only.
+Trigger toggles appear in the menu only while there are 3 or fewer; with more, they live in Settings only. With the 6 below (4 on a Mac without a battery) the menu shows none.
 
-Toggles only, one per row (a display or power row covers connect and disconnect), fixed haptic each, debounced in the trigger (same event within 2 s fires once).
+Toggles only, one per row (a display or power row covers connect and disconnect), fixed haptic each, each stored under its `Trigger` raw value in user defaults. Every trigger but Switching Spaces fires through `TriggerOutput`: the same haptic within 2 s fires once, nothing fires while the Mac or its displays sleep (`willSleep`, `screensDidSleep`) or for 5 s after they wake, and only transitions fire, never the state found at launch. Each has a behavioural test with a fake source (`TriggerTests`).
 
 | Trigger | API (verified in SDK headers) | Haptic | Default |
 |---|---|---|---|
 | Switching Spaces (built in layer 3) | `NSWorkspace.activeSpaceDidChangeNotification` (NSWorkspace.h, 10.6); fires on the leading edge, ignores repeats within 30 ms (several displays changing together) and the 2 s after launch or wake; logs the notification-to-accepted delay (category `spaces`) | `tap` (one short pulse on both devices, so quick switches each tap) | On |
-| Connecting a display | `CGDisplayRegisterReconfigurationCallback` with `kCGDisplayAddFlag` / `kCGDisplayRemoveFlag` (CGDisplayConfiguration.h) | `notify` / `bump` | On |
-| Connecting power | `kIOPSNotifyPowerSource` notify key + `IOPSGetProvidingPowerSourceType` (IOPowerSources.h) | `tap` / `bump` | On (laptops) |
-| Low battery | `kIOPSNotifyLowBattery` + `IOPSGetBatteryWarningLevel` (IOPowerSources.h) | `warning` | On (laptops) |
-| Calendar events starting | EventKit `requestFullAccessToEvents` (macOS 14) and `EKEventStoreChangedNotification`; a timer for the next start, replanned on store change, wake and day change. Skips all-day and declined events | `attention` | Off (needs Calendar access; asks when turned on) |
+| Connecting a display | `CGDisplayRegisterReconfigurationCallback` with `kCGDisplayAddFlag` / `kCGDisplayRemoveFlag` (CGDisplayConfiguration.h); external displays only (`CGDisplayIsBuiltin`), tracked as a set seeded from `CGGetOnlineDisplayList` so a removal counts only for a display that was added | `notify` / `bump` | On |
+| Connecting power | `kIOPSNotifyPowerSource` notify key + `IOPSGetProvidingPowerSourceType` (IOPowerSources.h); fires only when the source type changes | `tap` / `bump` | On (laptops: an `InternalBattery` in `IOPSCopyPowerSourcesList`) |
+| Low battery | `kIOPSNotifyLowBattery` + `IOPSGetBatteryWarningLevel` (IOPowerSources.h); fires on entering each higher level (early, then final) | `warning` | On (laptops) |
+| Calendar events starting | EventKit `requestFullAccessToEvents` (macOS 14); a timer for the next start within 24 h, replanned on `EKEventStoreChanged`, `NSCalendarDayChanged`, wake and any user defaults change (the toggle). Skips all-day, already started and declined events | `attention` | Off (needs Calendar access; asks when turned on) |
+| Ejecting a disk | `NSWorkspace.didUnmountNotification` (NSWorkspace.h); only volumes directly in `/Volumes` whose name doesn't start with a dot, so system and Time Machine snapshot mounts don't count. Fires when the disk is safe to unplug | `bump` | On |
 
-Display callbacks also fire on sleep, wake and clamshell changes; the trigger ignores reconfigurations within 5 s of wake or a lid change. Calendar needs `NSCalendarsFullAccessUsageDescription` and, under hardened runtime, `com.apple.security.personal-information.calendars`.
+Display callbacks also fire on sleep, wake and clamshell changes; ignoring the built-in display covers the lid, and the sleep and wake quiet covers the rest. Calendar needs `NSCalendarsFullAccessUsageDescription` and, under hardened runtime, `com.apple.security.personal-information.calendars`.
 
 **Dropped:**
 
@@ -394,7 +399,7 @@ Each layer works end to end before the next starts. Tests sit where modules meet
 | 1. CLI → app → mouse | First: prove socket activation for the `SMAppService` agent with `BundleProgram` (proved, then dropped: §14 Q1). Then `HapticCore` (vocabulary, wire protocol), `HapticBridge` + `Bridge/build.sh`, app with `MenuBarExtra` running as the agent, `ControlServer`, `MouseBackend`, `Player` (mouse only), CLI `play`, `list` and `status`, bridge installed by hand via `.link` | `haptic play attention` buzzes the MX Master 4 from a cold start (the CLI starts the agent) |
 | 2. Trackpad and routing | `TrackpadBackend` (MTActuator), `DeviceMonitor` (HID, multitouch, clamshell), automatic routing and limiter. Feel pass over IDs 1 to 16 and the §3 sequences | Built (routing, limiter, monitor; routing tests with fake backends and a fake snapshot). Feel pass: `Scripts/feel.sh`. Done when: lid closed: plays on mouse; receiver unplugged + lid open: trackpad; `--device` overrides; table rewritten from the feel pass |
 | 3. Bridge lifecycle and Settings | Connect / reload / version check, the §5 state table, Settings window, menu, Test buttons, agent approval state, `-settingsSnapshot` render hook (tape's pattern), and the Switching Spaces trigger pulled forward from layer 4 | Built. `Haptic -settingsSnapshot <dir>` on a Debug build renders Settings for every §5 state (light and dark), the menu from its real row views (separators and Settings/Quit imitated, since off screen AppKit can't draw a standard menu), and the menu bar symbol on and paused. Live: Ready, Bridge not installed (link moved), Starting and Bridge didn't load (link at a missing folder) reproduced and logged under category `bridge`; Options+ not installed and not running only rendered (quitting the service wasn't done). The link string Connect writes (`<bundle>/Contents/Resources/HapticBridge/`) loaded the packaged bridge from `dist/Haptic.app`; Connect itself only runs from `/Applications` and wasn't exercised |
-| 4. Integrations | URL scheme, App Intents, Claude hooks installer and sheet, built-in triggers, Calendar permission flow | Each surface plays through the same `Player` path; first-launch rule holds for URL and Intent launches |
+| 4. Integrations | URL scheme, App Intents, Claude hooks installer and sheet, built-in triggers, Calendar permission flow | Built. 49 tests pass, among them `ClaudeHooksTests` (merge on fixture files) and `TriggerTests` (each trigger with a fake source). `-settingsSnapshot` renders the Triggers tab (laptop, desktop, Calendar denied, each Claude Code state, no `~/.claude`) and the hooks sheet (set up, remove, changed while reviewing), light and dark. Live: a warm `haptic://` URL reached the running agent. Unverified: a cold URL or intent launch, Play Haptic run from Shortcuts, the Calendar prompt and event timing, a real hooks install, and the display, power and disk triggers on hardware |
 | 5. Ship | Icon, updater, cask, CI, README | A tagged release installs via the cask and updates itself |
 
 **Behavioural tests** (`swift test --package-path Packages/HapticCore`, plus an app-level test target):
@@ -423,7 +428,7 @@ Each is one new `HapticBackend` type plus one column in §3; none is v1.
 6. **Magic Trackpad.** None here to confirm `ActuationSupported`, `MT Built-In = No` and that `MTActuatorCreateFromDeviceID` drives it.
 7. **Private API.** MultitouchSupport can change in any macOS update; `dlsym` limits the damage to trackpads going unavailable.
 8. **Claude double fire.** Whether a permission prompt fires both `PermissionRequest` and `Notification` `permission_prompt`; the mapping uses only Notification. Also whether `claude -p` runs should buzz on Stop (they will).
-9. **LaunchServices and the agent.** Whether LaunchServices treats the launchd-spawned process as the running Haptic, so a Finder launch, a `haptic://` URL or an App Intent goes to it instead of starting a second copy. When no agent runs, a URL or Intent starts a copy launchd didn't spawn; how that copy hands the request to the agent (forward over `haptic.sock`, then exit) is undecided (layer 4).
+9. **LaunchServices and the agent.** Whether LaunchServices treats the launchd-spawned process as the running Haptic, so a Finder launch, a `haptic://` URL or an App Intent goes to it instead of starting a second copy. When no agent runs, a URL or Intent starts a copy launchd didn't spawn; how that copy hands the request to the agent (forward over `haptic.sock`, then exit) is undecided (layer 4). **Partly resolved:** the agent checks in with LaunchServices (`lsappinfo` lists it as `UIElement` at the agent's pid) and a warm URL reached it. Cold launches (§9, `LaunchDelegate`) forward through the bundled CLI, which starts the agent; that `launchIsDefaultUserInfoKey` is false for a URL or intent launch is unverified, and an intent that arrives more than 10 s after such a launch would find the copy gone.
 10. **Menu bar symbol (resolved):** `sensor.radiowaves.left.and.right`, variable value for paused (§6).
 11. **Respawn throttle (measured, Developer ID build, macOS 27).** launchd won't spawn a job sooner than 10 s after its previous spawn (`minimum runtime = 10`), and `launchctl kickstart` doesn't bypass it. After a clean exit 0 within 10 s of the spawn, kickstart returned 0 and the socket answered 8.1 s later, 10 s after that spawn; `haptic status` took 8.1 s end to end and succeeded. Kickstart 11 s after such an exit: socket live in 0.10 s. So a Quit after more than 10 s of running restarts at once, and only a Quit within 10 s of a start waits out the rest. Exited with 0, the job stayed down for 15 s (`SuccessfulExit` false); SIGKILL respawned it at once. `ThrottleInterval` could shorten the window; untested. The unregistered path also works: after `launchctl bootout` (kickstart then exits 113), `haptic status` opened the app bundle, which registered the agent, and answered in 0.58 s.
 12. **Running from login (decided: `RunAtLoad` true).** `register()` starts the agent at once (launchd logged "Submit job succeeded", the agent served 30 ms later). Starting at login is expected from the key but unverified until the next login.
