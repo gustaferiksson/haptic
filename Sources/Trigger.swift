@@ -40,7 +40,7 @@ enum Trigger: String, CaseIterable {
 
     var needsBattery: Bool { self == .charger || self == .lowBattery }
 
-    var repeatGap: Duration { self == .volume || self == .windowSnapping ? .zero : .seconds(2) }
+    var repeatsFreely: Bool { self == .volume || self == .windowSnapping }
 
     var isOn: Bool { UserDefaults.standard.object(forKey: rawValue) as? Bool ?? isOnByDefault }
 }
@@ -51,7 +51,7 @@ final class TriggerOutput {
     private let player: Player
     private var asleep = false
     private var quietUntil = ContinuousClock.now
-    private var lastFired: [Trigger: [Haptic: ContinuousClock.Instant]] = [:]
+    private var lastFired: [Haptic: ContinuousClock.Instant] = [:]
     private var observers: [any NSObjectProtocol] = []
 
     init(center: NotificationCenter, player: Player, settle: Duration = .seconds(5), isEnabled: @escaping (Trigger) -> Bool) {
@@ -76,9 +76,11 @@ final class TriggerOutput {
     func fire(_ haptic: Haptic, for trigger: Trigger) {
         let now = ContinuousClock.now
         guard isEnabled(trigger), !asleep, now >= quietUntil else { return }
-        if let last = lastFired[trigger]?[haptic], now - last < trigger.repeatGap { return }
+        if !trigger.repeatsFreely {
+            if let last = lastFired[haptic], now - last < .seconds(2) { return }
+            lastFired[haptic] = now
+        }
 
-        lastFired[trigger, default: [:]][haptic] = now
         Logger(subsystem: "dev.gustaf.Haptic", category: "triggers").info("\(trigger.rawValue, privacy: .public) plays \(haptic.rawValue, privacy: .public)")
         Task { [player] in _ = await player.play(haptic, on: nil) }
     }

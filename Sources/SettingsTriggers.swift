@@ -26,7 +26,7 @@ struct TriggersSettings: View {
                 }
             }
             if FileManager.default.fileExists(atPath: claudeSettings.deletingLastPathComponent().path) {
-                Section {
+                Section("Apps") {
                     ClaudeCodeRow(settings: claudeSettings, cli: cli)
                 }
             }

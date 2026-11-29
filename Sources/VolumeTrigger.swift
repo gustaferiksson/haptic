@@ -4,8 +4,6 @@ struct VolumeState: Equatable, Sendable {
     var device: AudioObjectID
     var volume: Float
     var muted: Bool
-
-    var step: Int { Int((volume * 16).rounded()) }
 }
 
 @MainActor
@@ -29,7 +27,7 @@ final class VolumeTrigger {
         guard state.device == last.device else { return }
 
         if state.volume != last.volume, state.volume <= 0 || state.volume >= 1 { return output.fire(.bump, for: .volume) }
-        if state.step != last.step { return output.fire(.tap, for: .volume) }
+        if (state.volume * 16).rounded() != (last.volume * 16).rounded() { return output.fire(.tap, for: .volume) }
         if state.muted != last.muted, state.volume > 0 { output.fire(.tap, for: .volume) }
     }
 }

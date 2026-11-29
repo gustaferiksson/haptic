@@ -63,7 +63,7 @@ func nextEventStart(after date: Date) -> Date? {
 }
 
 func volumeState() -> VolumeState {
-    let device = defaultAudioDevice(kAudioHardwarePropertyDefaultOutputDevice)
+    let device = audioProperty(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal, of: AudioObjectID(kAudioObjectSystemObject)) ?? AudioObjectID(kAudioObjectUnknown)
     return VolumeState(
         device: device,
         volume: audioProperty(kAudioHardwareServiceDeviceProperty_VirtualMainVolume, scope: kAudioDevicePropertyScopeOutput, of: device) ?? 0,
@@ -81,8 +81,8 @@ func watchVolume() -> AsyncStream<VolumeState> {
 
 // A headset is one device for input and output, and running is device wide, so playback would read as the microphone.
 func captureInUse() -> Bool {
-    let input = defaultAudioDevice(kAudioHardwarePropertyDefaultInputDevice)
-    let microphone = input != defaultAudioDevice(kAudioHardwarePropertyDefaultOutputDevice)
+    let input = audioProperty(kAudioHardwarePropertyDefaultInputDevice, scope: kAudioObjectPropertyScopeGlobal, of: AudioObjectID(kAudioObjectSystemObject)) ?? AudioObjectID(kAudioObjectUnknown)
+    let microphone = input != audioProperty(kAudioHardwarePropertyDefaultOutputDevice, scope: kAudioObjectPropertyScopeGlobal, of: AudioObjectID(kAudioObjectSystemObject)) ?? AudioObjectID(kAudioObjectUnknown)
         && audioProperty(kAudioDevicePropertyDeviceIsRunningSomewhere, scope: kAudioObjectPropertyScopeGlobal, of: input) as UInt32? == 1
     return microphone || cameras().contains { cameraIsRunning($0) }
 }
@@ -105,10 +105,6 @@ func screenshotQuery() -> NSMetadataQuery {
     return query
 }
 
-private func defaultAudioDevice(_ role: AudioObjectPropertySelector) -> AudioObjectID {
-    audioProperty(role, scope: kAudioObjectPropertyScopeGlobal, of: AudioObjectID(kAudioObjectSystemObject)) ?? AudioObjectID(kAudioObjectUnknown)
-}
-
 private func audioProperty<Value>(_ selector: AudioObjectPropertySelector, scope: AudioObjectPropertyScope, of object: AudioObjectID) -> Value? {
     var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     var size = UInt32(MemoryLayout<Value>.size)
@@ -121,7 +117,7 @@ private func audioProperty<Value>(_ selector: AudioObjectPropertySelector, scope
 private func followDefaultAudioDevice(_ role: AudioObjectPropertySelector, properties: [AudioObjectPropertySelector], scope: AudioObjectPropertyScope, changed: @escaping @Sendable () -> Void) {
     let listened = OSAllocatedUnfairLock(initialState: Set<AudioObjectID>())
     @Sendable func update() {
-        let device = defaultAudioDevice(role)
+        let device = audioProperty(role, scope: kAudioObjectPropertyScopeGlobal, of: AudioObjectID(kAudioObjectSystemObject)) ?? AudioObjectID(kAudioObjectUnknown)
         if listened.withLock({ $0.insert(device).inserted }) {
             for selector in properties {
                 var address = AudioObjectPropertyAddress(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
@@ -135,12 +131,12 @@ private func followDefaultAudioDevice(_ role: AudioObjectPropertySelector, prope
     update()
 }
 
-private func cmioAddress(_ selector: Int) -> CMIOObjectPropertyAddress {
-    CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(selector), mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal), mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
-}
+private let cameraList = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIOHardwarePropertyDevices), mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal), mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
+
+private let cameraRunning = CMIOObjectPropertyAddress(mSelector: CMIOObjectPropertySelector(kCMIODevicePropertyDeviceIsRunningSomewhere), mScope: CMIOObjectPropertyScope(kCMIOObjectPropertyScopeGlobal), mElement: CMIOObjectPropertyElement(kCMIOObjectPropertyElementMain))
 
 private func cameras() -> [CMIOObjectID] {
-    var address = cmioAddress(kCMIOHardwarePropertyDevices)
+    var address = cameraList
     var size: UInt32 = 0
     guard CMIOObjectGetPropertyDataSize(CMIOObjectID(kCMIOObjectSystemObject), &address, 0, nil, &size) == noErr else { return [] }
     var devices = [CMIOObjectID](repeating: 0, count: Int(size) / MemoryLayout<CMIOObjectID>.size)
@@ -149,7 +145,7 @@ private func cameras() -> [CMIOObjectID] {
 }
 
 private func cameraIsRunning(_ camera: CMIOObjectID) -> Bool {
-    var address = cmioAddress(kCMIODevicePropertyDeviceIsRunningSomewhere)
+    var address = cameraRunning
     var running: UInt32 = 0
     var size = UInt32(MemoryLayout<UInt32>.size)
     return CMIOObjectGetPropertyData(camera, &address, 0, nil, size, &size, &running) == noErr && running == 1
@@ -159,12 +155,12 @@ private func followCameras(changed: @escaping @Sendable () -> Void) {
     let listened = OSAllocatedUnfairLock(initialState: Set<CMIOObjectID>())
     @Sendable func update() {
         for camera in cameras() where listened.withLock({ $0.insert(camera).inserted }) {
-            var address = cmioAddress(kCMIODevicePropertyDeviceIsRunningSomewhere)
+            var address = cameraRunning
             CMIOObjectAddPropertyListenerBlock(camera, &address, .main) { _, _ in update() }
         }
         changed()
     }
-    var address = cmioAddress(kCMIOHardwarePropertyDevices)
+    var address = cameraList
     CMIOObjectAddPropertyListenerBlock(CMIOObjectID(kCMIOObjectSystemObject), &address, .main) { _, _ in update() }
     update()
 }
