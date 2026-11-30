@@ -32,7 +32,7 @@ It picks the device itself. With an MX Master 4 connected, haptics play on the m
 | **Triggers** | Switching Spaces, snapping a window with [Spaces](https://spaces.gustaf.dev), taking a screenshot, connecting a display, changing the volume, using the microphone or camera, connecting power, low battery, calendar events starting and ejecting a disk. Each is one switch in Settings › Triggers. |
 | **Claude Code** | Settings › Triggers › Claude Code sets up hooks in `~/.claude/settings.json` after showing you the exact diff: `attention` when Claude needs you, `notify` when it's idle, `success` when it finishes and `failure` when it fails. A backup of the file is kept next to it. |
 | **Command line** | `haptic play success` from any script. The Homebrew cask links it for you; otherwise Settings › General › Command-line tool does. |
-| **Shortcuts** | A **Play Haptic** action, for automations the built-in triggers don't cover, like a Focus turning on. |
+| **Shortcuts** | A **Play Haptic** action, for automations the built-in triggers don't cover. |
 | **Background** | Haptic runs as a login item, starts with your Mac and comes back after a crash. |
 | **Updates** | Checks GitHub Releases and installs new versions in place. |
 
