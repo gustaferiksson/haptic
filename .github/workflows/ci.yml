@@ -1,0 +1,42 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build & test (unsigned)
+    runs-on: xcode-27
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+
+      - name: Install build tools
+        run: |
+          brew install xcodegen dotnet@10
+          echo "$(brew --prefix dotnet@10)/bin" >> "$GITHUB_PATH"
+
+      - name: Build (ad-hoc, unsigned)
+        run: ./build.sh
+
+      - name: Test
+        run: xcodebuild -project Haptic.xcodeproj -scheme Haptic -derivedDataPath .build/test CODE_SIGN_IDENTITY=- test
+
+      - name: Verify the bundle
+        run: |
+          set -euo pipefail
+          app=dist/Haptic.app
+          plist=$app/Contents/Info.plist
+          test -f $app/Contents/Resources/Assets.car
+          name=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIconName" "$plist")
+          [ "$name" = "AppIcon" ] || { echo "CFBundleIconName is '$name', expected AppIcon"; exit 1; }
+          scheme=$(/usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$plist")
+          [ "$scheme" = "haptic" ] || { echo "URL scheme is '$scheme', expected haptic"; exit 1; }
+          test -x $app/Contents/Helpers/haptic
+          test -f $app/Contents/Library/LaunchAgents/dev.gustaf.Haptic.agent.plist
+          test -f $app/Contents/Resources/HapticBridge/bin/HapticBridgePlugin.dll
+          test -f $app/Contents/Resources/HapticBridge/metadata/LoupedeckPackage.yaml
