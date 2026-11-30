@@ -8,8 +8,6 @@ build='dotnet build -c Release \
   && "$TOOLS/logiplugintool" verify "$TOOLS/HapticBridge.lplug4"'
 
 if ! command -v container >/dev/null && command -v dotnet >/dev/null; then
-  # The tool's apphost finds the runtime only through DOTNET_ROOT when dotnet isn't in /usr/local/share/dotnet (Homebrew).
-  export DOTNET_ROOT="${DOTNET_ROOT:-$(dirname "$(readlink -f "$(command -v dotnet)")")}"
   (cd src && TOOLS="$(mktemp -d)" sh -c "$build")
 else
   started_system=false

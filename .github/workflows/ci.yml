@@ -19,6 +19,8 @@ jobs:
         run: |
           brew install xcodegen dotnet@10
           echo "$(brew --prefix dotnet@10)/bin" >> "$GITHUB_PATH"
+          # logiplugintool's apphost finds a keg-only runtime only through DOTNET_ROOT.
+          echo "DOTNET_ROOT=$(brew --prefix dotnet@10)/libexec" >> "$GITHUB_ENV"
 
       - name: Build (ad-hoc, unsigned)
         run: ./build.sh

@@ -24,6 +24,6 @@ jobs:
       signed_by_build: true
       build: |
         brew install xcodegen dotnet@10
-        export PATH="$(brew --prefix dotnet@10)/bin:$PATH"
+        export PATH="$(brew --prefix dotnet@10)/bin:$PATH" DOTNET_ROOT="$(brew --prefix dotnet@10)/libexec"
         CODE_SIGN_IDENTITY="Developer ID Application" DEVELOPMENT_TEAM=82K3YC8HVF \
           MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" ./build.sh
