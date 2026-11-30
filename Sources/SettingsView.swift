@@ -31,6 +31,10 @@ struct SettingsView: View {
             NSApp.setActivationPolicy(.regular)
             NSApp.activate()
         }
+        .task {
+            // Keyboard navigation otherwise puts a focus ring on the first toolbar tab whenever Settings opens.
+            NSApp.windows.first { $0.identifier?.rawValue == "com_apple_SwiftUI_Settings_window" }?.makeFirstResponder(nil)
+        }
         .onDisappear {
             #if DEBUG
             guard Snapshots.output == nil else { return }
