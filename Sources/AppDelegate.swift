@@ -5,7 +5,8 @@ import EventKit
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let bridge = Bridge(mouse: mouse)
     let haptics = Haptics()
-    private lazy var statusMenu = StatusMenu(haptics: haptics, bridge: bridge)
+    let updater = AppUpdater()
+    private lazy var statusMenu = StatusMenu(haptics: haptics, bridge: bridge, updater: updater)
     private var triggers: [AnyObject] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -29,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if hasBattery { triggers.append(PowerTrigger(states: watchPower(), initial: powerState(), output: output)) }
         keepClaudeHooksCurrent()
         statusMenu.install()
+        updater.start()
         Task { await haptics.start() }
         Task { [haptics] in await bridge.watch { await haptics.refresh() } }
     }

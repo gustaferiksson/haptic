@@ -17,12 +17,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     let highlight = MenuHighlight()
     private let haptics: Haptics
     private let bridge: Bridge
+    private let updater: AppUpdater
     private var statusItem: NSStatusItem?
     private var observation: Task<Void, Never>?
 
-    init(haptics: Haptics, bridge: Bridge) {
+    init(haptics: Haptics, bridge: Bridge, updater: AppUpdater) {
         self.haptics = haptics
         self.bridge = bridge
+        self.updater = updater
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
@@ -45,11 +47,15 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         let hapticsItem = rowItem(Self.hapticsItem, "Haptics", #selector(togglePaused), HapticsRow(haptics: haptics, highlight: highlight))
         let problemItems = problem.map { [rowItem(Self.problemItem, $0, #selector(openProblem), ProblemRow(title: $0, highlight: highlight))] } ?? []
         var items = [hapticsItem] + problemItems + [.separator()]
+        if let staged = updater.staged {
+            items.append(actionItem("Install Haptic \(staged.version) and Relaunch", #selector(installUpdate), key: ""))
+        }
         if NSEvent.modifierFlags.contains(.option) {
             let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
             let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
             let info = NSMenuItem(title: "Haptic \(version) (\(build))", action: nil, keyEquivalent: "")
             info.isEnabled = false
+            if updater.staged != nil { items.append(.separator()) }
             items += [info, .separator()]
         }
         menu.items = items + [
@@ -109,6 +115,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.cancelTracking()
         UserDefaults.standard.set((haptics.needsApproval ? SettingsTab.general : .devices).rawValue, forKey: "settingsTab")
         showSettingsWindow()
+    }
+
+    @objc private func installUpdate() {
+        updater.installAndRelaunch()
     }
 
     @objc private func openSettings() {

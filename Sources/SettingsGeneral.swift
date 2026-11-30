@@ -4,6 +4,7 @@ import SwiftUI
 
 struct GeneralSettings: View {
     let haptics: Haptics
+    @Environment(AppUpdater.self) private var updater
 
     var body: some View {
         Form {
@@ -19,13 +20,44 @@ struct GeneralSettings: View {
                 CommandLineToolRow(haptics: haptics)
             }
 
-            Section {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+            Section("Updates") {
+                LabeledContent("Version", value: AppUpdater.currentVersion)
+                HStack(spacing: 8) {
+                    updateStatus
+                    Spacer()
+                    if updater.isBusy {
+                        ProgressView()
+                            .controlSize(.small)
+                            .accessibilityLabel(updater.status == .checking ? "Checking" : "Downloading")
+                    }
+                    if let staged = updater.staged {
+                        Button("Install Haptic \(staged.version) and Relaunch", action: updater.installAndRelaunch)
+                    } else {
+                        Button("Check for Updates") { updater.check(.manual) }
+                            .disabled(updater.isBusy)
+                    }
+                }
             }
         }
         .formStyle(.grouped)
         .scrollDisabled(true)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    @ViewBuilder private var updateStatus: some View {
+        if updater.status == .checking {
+            Text("Checking for updates…").font(.callout).foregroundStyle(.secondary)
+        } else if updater.status == .downloading {
+            Text("Downloading the update…").font(.callout).foregroundStyle(.secondary)
+        } else if case .upToDate(let version) = updater.status {
+            Text("Haptic \(version) is the latest version.").font(.callout).foregroundStyle(.secondary)
+        } else if case .ready(let version) = updater.status {
+            Text("Haptic \(version) is ready to install.").font(.callout)
+        } else if case .blocked(let message) = updater.status {
+            Text(message).font(.callout).foregroundStyle(.orange)
+        } else if case .failed(let message) = updater.status {
+            Text(message).font(.callout).foregroundStyle(.red)
+        }
     }
 }
 

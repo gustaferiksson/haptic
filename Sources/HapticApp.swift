@@ -8,6 +8,7 @@ struct HapticApp: App {
     var body: some Scene {
         Settings {
             SettingsView(haptics: appDelegate.haptics, bridge: appDelegate.bridge)
+                .environment(appDelegate.updater)
         }
     }
 }

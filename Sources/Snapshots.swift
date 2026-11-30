@@ -20,6 +20,7 @@ enum Snapshots {
         var paused = false
         var commandLineTool = CommandLineToolState.notInstalled
         var highlighted: NSUserInterfaceItemIdentifier?
+        var stagedUpdate: String?
     }
 
     static func capture(to directory: URL) async -> Never {
@@ -39,7 +40,7 @@ enum Snapshots {
             Scenario(name: "ready-no-trackpad", trackpad: DeviceStatus(kind: .trackpad, available: false, detail: "No Force Touch trackpad.")),
         ]
         for scenario in devices {
-            let (haptics, bridge) = models(for: scenario)
+            let (haptics, bridge, _) = models(for: scenario)
             await writeSettings(DevicesSettings(haptics: haptics, bridge: bridge), title: "Devices", name: "devices-\(scenario.name)", in: directory)
         }
         let general = [
@@ -48,10 +49,12 @@ enum Snapshots {
             Scenario(name: "cli-occupied", commandLineTool: .occupied),
             Scenario(name: "cli-stale", commandLineTool: .stale),
             Scenario(name: "needs-approval", needsApproval: true),
+            Scenario(name: "update-ready", stagedUpdate: "0.2.0"),
         ]
         for scenario in general {
-            let (haptics, _) = models(for: scenario)
-            await writeSettings(GeneralSettings(haptics: haptics), title: "General", name: "general-\(scenario.name)", in: directory)
+            let (haptics, _, updater) = models(for: scenario)
+            let general = GeneralSettings(haptics: haptics).environment(updater)
+            await writeSettings(general, title: "General", name: "general-\(scenario.name)", in: directory)
         }
         await captureTriggers(to: directory)
 
@@ -63,10 +66,11 @@ enum Snapshots {
             Scenario(name: "service-not-running", state: .serviceNotRunning, target: .trackpad, trackpad: builtIn),
             Scenario(name: "needs-approval", needsApproval: true, highlighted: StatusMenu.hapticsItem),
             Scenario(name: "no-device", state: .notInstalled, linked: false, target: nil),
+            Scenario(name: "update-ready", stagedUpdate: "0.2.0"),
         ]
         for scenario in menus {
-            let (haptics, bridge) = models(for: scenario)
-            let statusMenu = StatusMenu(haptics: haptics, bridge: bridge)
+            let (haptics, bridge, updater) = models(for: scenario)
+            let statusMenu = StatusMenu(haptics: haptics, bridge: bridge, updater: updater)
             statusMenu.highlight.item = scenario.highlighted
             for appearance in [NSAppearance.Name.aqua, .darkAqua] {
                 NSApp.appearance = NSAppearance(named: appearance)
@@ -176,7 +180,7 @@ enum Snapshots {
 
         """
 
-    private static func models(for scenario: Scenario) -> (Haptics, Bridge) {
+    private static func models(for scenario: Scenario) -> (Haptics, Bridge, AppUpdater) {
         let haptics = Haptics()
         haptics.paused = scenario.paused
         haptics.mouseConnected = scenario.mouseConnected
@@ -188,7 +192,9 @@ enum Snapshots {
         bridge.state = scenario.state
         bridge.linked = scenario.linked
         bridge.canConnect = scenario.canConnect
-        return (haptics, bridge)
+        let updater = AppUpdater()
+        updater.simulateStaged(scenario.stagedUpdate)
+        return (haptics, bridge, updater)
     }
 
     // The real row views, with separators and standard items imitated around them: off screen AppKit can't draw a standard menu.
@@ -211,6 +217,7 @@ enum Snapshots {
             title.font = .menuFont(ofSize: 0)
             title.frame = NSRect(x: 14, y: 4, width: width - 28, height: 16)
             row.addSubview(title)
+            guard !item.keyEquivalent.isEmpty else { return row }
             let key = NSTextField(labelWithString: "⌘\(item.keyEquivalent.uppercased())")
             key.font = .menuFont(ofSize: 0)
             key.textColor = .secondaryLabelColor
