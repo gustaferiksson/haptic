@@ -10,7 +10,7 @@ struct HapticsRow: View {
                 symbol: menuBarSymbol,
                 tint: .accentColor,
                 title: "Haptics",
-                subtitle: haptics.paused ? "Paused" : "On · \(haptics.deviceName)",
+                subtitle: haptics.paused ? "Off" : "On · \(haptics.deviceName)",
                 isOn: !haptics.paused
             )
         }

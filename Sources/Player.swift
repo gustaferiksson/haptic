@@ -34,15 +34,17 @@ actor Player {
     private let mouse: any HapticBackend
     private let trackpad: any HapticBackend
     private let devices: @Sendable () -> Devices
+    private let isOn: @Sendable (DeviceKind) -> Bool
     private var paused: Bool
     private var lanes: [DeviceKind: Lane] = [:]
 
-    init(version: String, paused: Bool = false, mouse: any HapticBackend, trackpad: any HapticBackend, devices: @escaping @Sendable () -> Devices) {
+    init(version: String, paused: Bool = false, mouse: any HapticBackend, trackpad: any HapticBackend, devices: @escaping @Sendable () -> Devices, isOn: @escaping @Sendable (DeviceKind) -> Bool = { _ in true }) {
         self.version = version
         self.paused = paused
         self.mouse = mouse
         self.trackpad = trackpad
         self.devices = devices
+        self.isOn = isOn
     }
 
     func setPaused(_ paused: Bool) async {
@@ -90,6 +92,7 @@ actor Player {
     }
 
     private func availability(of kind: DeviceKind, in devices: Devices) async -> (Availability, [UInt64]) {
+        guard isOn(kind) else { return (.unavailable("The \(kind.rawValue) is turned off in Haptic Settings."), []) }
         if kind == .mouse {
             guard devices.mouseConnected else { return (.unavailable("MX Master 4 isn't connected."), []) }
             return (await mouse.availability(), [])

@@ -13,7 +13,8 @@ let player = Player(
     paused: UserDefaults.standard.bool(forKey: "paused"),
     mouse: mouse,
     trackpad: TrackpadBackend(),
-    devices: { monitor.devices }
+    devices: { monitor.devices },
+    isOn: { UserDefaults.standard.object(forKey: "device.\($0.rawValue)") as? Bool ?? true }
 )
 
 @main

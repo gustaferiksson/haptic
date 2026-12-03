@@ -47,7 +47,7 @@ func play(_ options: [String]) -> Never {
 
     let response = send(Request(cmd: .play, haptic: haptic, device: device))
     if response.ok { exit(0) }
-    if response.error == .paused { finish(0, "Haptic is paused.") }
+    if response.error == .paused { finish(0, "Haptic is turned off.") }
     finish(1, response.message ?? "Haptic couldn't play that.")
 }
 
@@ -66,7 +66,7 @@ if command == "list" {
 if command == "status" {
     guard let status = send(Request(cmd: .status)).status else { finish(1, "Haptic didn't report a status.") }
     if !options.contains("--json") {
-        print("Haptic \(status.version)\(status.paused ? " (paused)" : "")")
+        print("Haptic \(status.version)\(status.paused ? " (off)" : "")")
         print("Plays on: \(status.target?.rawValue ?? "nothing")")
         for device in status.devices {
             print("\(device.kind.rawValue): \(device.detail)")

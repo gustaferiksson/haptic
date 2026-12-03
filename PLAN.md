@@ -85,6 +85,7 @@ Automatic, no device picker in normal use. This replaces any "last touched" idea
 | `mouse` / `trackpad` | Only that kind (all available trackpads for `trackpad`). Unavailable answers `no_device` with the reason; never a silent fallback to the other kind |
 
 - **Mouse available** = bridge answered `hello` **and** the mouse-connected signal is true (§4).
+- **Turned off** in Settings › Devices (`device.mouse`, `device.trackpad`, on by default): that device is unavailable with "The mouse is turned off in Haptic Settings.", so automatic routing skips it and an explicit request answers `no_device`.
 - **Trackpads available** = every `AppleMultitouchDevice` with `ActuationSupported = Yes`, minus the built-in one (`MT Built-In = Yes`) while the lid is closed. External Magic Trackpads stay available in clamshell. The built-in is excluded even for an explicit `trackpad` request: nobody can touch it. Both properties are verified on this Mac's built-in trackpad; a Magic Trackpad's properties are unverified (none present).
 - **Lid state**: `AppleClamshellState` on `IOPMrootDomain` (`kAppleClamshellStateKey`, IOPM.h, verified; it reads `Yes` on this Mac right now), refreshed on `kIOPMMessageClamshellStateChange` via `IOServiceAddInterestNotification` (bit `kClamshellStateBit`, IOPM.h, verified).
 - Two trackpads available (lid open plus a Magic Trackpad): play on both. Haptic can't know which one a finger is on, and a trackpad pulse is felt only with a finger resting on it.
@@ -203,7 +204,7 @@ No onboarding window, no notifications, no Dock icon (`LSUIElement`). First laun
 
 ### Menu bar icon
 
-`sensor.radiowaves.left.and.right` (decided), template, drawn with variable value 1; paused draws it at 0, so the ring stays solid and the waves dim. One constant, `menuBarSymbol`. Accessibility label "Haptic" / "Haptic, paused".
+`sensor.radiowaves.left.and.right` (decided), template, drawn with variable value 1; paused draws it at 0, so the ring stays solid and the waves dim. One constant, `menuBarSymbol`. Accessibility label "Haptic" / "Haptic, off".
 
 ### Menu
 
@@ -218,11 +219,11 @@ Haptic Settings…              ⌘,
 Quit Haptic                   ⌘Q
 ```
 
-Haptics row: the menu bar symbol in an accent-coloured circle (grey while paused), subtitle "On · MX Master 4", "On · Built-in Trackpad", "On · Magic Trackpad", "On · No haptic device" or "Paused". When something needs fixing, a second badge row says what ("Allow Haptic in the Background" while the agent needs approval; once the link exists, the mouse's §5 states such as "Logi Options+ Isn't Running") and opens Settings. A trackpad-only user, who never connects the bridge, never sees the mouse ones. No test or device items: Settings has Test, and routing is automatic.
+Haptics row: the menu bar symbol in an accent-coloured circle (grey while paused), subtitle "On · MX Master 4", "On · Built-in Trackpad", "On · Magic Trackpad", "On · No haptic device" or "Off". When something needs fixing, a second badge row says what ("Allow Haptic in the Background" while the agent needs approval; once the link exists, the mouse's §5 states such as "Logi Options+ Isn't Running") and opens Settings. A trackpad-only user, who never connects the bridge, never sees the mouse ones. No test or device items: Settings has Test, and routing is automatic.
 
 No trigger toggles: they appear in the menu only while there are 3 or fewer (§10), and every Mac has at least 4 (Switching Spaces, Connecting a display, Calendar events starting, Ejecting a disk), so the rule resolves to none and the layer 3 Switching Spaces row was removed.
 
-**Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Paused". It persists until resumed, and resuming plays one `tap` on the current device as confirmation (pausing plays nothing). It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
+**Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Off". It persists until resumed, and resuming plays one `tap` on the current device as confirmation (pausing plays nothing). It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
 
 ### Settings (toolbar tabs, 480 pt wide, the window titled by the selected tab)
 
@@ -232,9 +233,9 @@ Tabs in order General (`gearshape`), Devices (`computermouse`), Triggers (`bolt`
 
 | Row | Content |
 |---|---|
-| MX Master 4 | State text from §5, its action button, Test |
-| Trackpad | "Built-in Trackpad" / "Magic Trackpad" / both, "Unavailable while the lid is closed" when that's why, Test. No actuating trackpad at all: "No Force Touch trackpad", no Test |
-| Footer | "Haptic plays on your mouse when it's connected, otherwise on your trackpad. Strength follows Logi Options+ and Trackpad settings." |
+| MX Master 4 | State text from §5, its action button, Test, an on/off switch. Off: "Off. Haptics won’t play on your mouse." in place of the state text, no Test |
+| Trackpad | "Built-in Trackpad" / "Magic Trackpad" / both, "Unavailable while the lid is closed" when that's why, Test. No actuating trackpad at all: "No Force Touch trackpad", no Test. An on/off switch; off reads "Off. Haptics won’t play on your trackpad.", no Test |
+| Footer | "Haptic plays on your mouse when it's connected and on, otherwise on your trackpad. Strength follows Logi Options+ and Trackpad settings." |
 
 Test plays `click` on that device even when paused or not the current target.
 
