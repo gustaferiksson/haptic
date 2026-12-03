@@ -15,12 +15,13 @@ final class ControlTests {
     init(
         devices: Devices = Devices(mouseConnected: true, trackpads: [builtIn], lidClosed: true),
         mouse mouseState: Availability = .available("MX Master 4"),
-        duration: Duration = .milliseconds(100)
+        duration: Duration = .milliseconds(100),
+        off: Set<DeviceKind> = []
     ) throws {
         directory = try makeSupportDirectory()
         mouse = FakeBackend(mouseState, duration: duration)
         trackpad = FakeBackend(.available("MultitouchSupport"), duration: duration)
-        player = Player(version: "test", mouse: mouse, trackpad: trackpad, devices: { devices })
+        player = Player(version: "test", mouse: mouse, trackpad: trackpad, devices: { devices }, isOn: { !off.contains($0) })
         server = ControlServer(listener: try listenUnixSocket(path: directory + "/haptic.sock"), player: player)
     }
 
@@ -106,6 +107,20 @@ final class ControlTests {
 
         #expect(result.code == 1)
         #expect(result.err == "The Logi Options+ bridge isn't running.\n")
+    }
+
+    @Test func aDeviceTurnedOffIsSkippedAndRefusedByName() async throws {
+        let test = try ControlTests(devices: Devices(mouseConnected: true, trackpads: [builtIn], lidClosed: false), off: [.mouse])
+
+        let named = try await runCLI(["play", "click", "--device", "mouse"], supportDirectory: test.directory)
+        let automatic = try await runCLI(["play", "success"], supportDirectory: test.directory)
+
+        #expect(named.code == 1)
+        #expect(named.err == "The mouse is turned off in Haptic Settings.\n")
+        #expect(automatic.code == 0)
+        await waitUntil { await test.trackpad.played == [.success] }
+        #expect(await test.trackpad.played == [.success])
+        #expect(await test.mouse.played.isEmpty)
     }
 
     @Test func burstPlaysTheFirstAndTheLatest() async throws {
