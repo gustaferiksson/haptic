@@ -28,7 +28,7 @@ It picks the device itself. With an MX Master 4 connected, haptics play on the m
 
 | | |
 |---|---|
-| **Menu bar** | One row shows where haptics play. Click it to pause, for a meeting say; resuming plays a tap. |
+| **Menu bar** | One row shows where haptics play. Click it to turn haptics off, for a meeting say; turning them back on plays a tap. |
 | **Triggers** | Switching Spaces, snapping a window with [Spaces](https://spaces.gustaf.dev), taking a screenshot, connecting a display, changing the volume, using the microphone or camera, connecting power, low battery, calendar events starting and ejecting a disk. Each is one switch in Settings › Triggers. |
 | **Claude Code** | Settings › Triggers › Claude Code sets up hooks in `~/.claude/settings.json` after showing you the exact diff: `attention` when Claude needs you, `notify` when it's idle, `success` when it finishes and `failure` when it fails. A backup of the file is kept next to it. |
 | **Command line** | `haptic play success` from any script. The Homebrew cask links it for you; otherwise Settings › General › Command-line tool does. |

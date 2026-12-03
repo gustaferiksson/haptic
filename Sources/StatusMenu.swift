@@ -85,7 +85,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         statusItem?.button?.image = NSImage(
             systemSymbolName: menuBarSymbol,
             variableValue: haptics.paused ? 0 : 1,
-            accessibilityDescription: haptics.paused ? "Haptic, paused" : "Haptic"
+            accessibilityDescription: haptics.paused ? "Haptic, off" : "Haptic"
         )
     }
 

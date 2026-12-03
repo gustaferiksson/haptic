@@ -161,7 +161,7 @@ final class ControlTests {
         let result = try await runCLI(["play", "attention"], supportDirectory: directory)
 
         #expect(result.code == 0)
-        #expect(result.err == "Haptic is paused.\n")
+        #expect(result.err == "Haptic is turned off.\n")
         try await Task.sleep(for: .milliseconds(200))
         #expect(await mouse.played.isEmpty)
     }
