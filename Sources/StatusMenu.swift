@@ -74,7 +74,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
 
     private var problem: String? {
         if haptics.needsApproval { return "Allow Haptic in the Background" }
-        guard bridge.linked else { return nil }
+        guard bridge.linked, UserDefaults.standard.object(forKey: "device.mouse") as? Bool ?? true else { return nil }
         if bridge.state == .optionsNotInstalled { return "Logi Options+ Isn’t Installed" }
         if bridge.state == .serviceNotRunning { return "Logi Options+ Isn’t Running" }
         if bridge.state == .didNotLoad { return "Logi Options+ Bridge Didn’t Start" }
