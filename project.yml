@@ -25,6 +25,8 @@ targets:
     platform: macOS
     sources:
       - path: Sources
+      - path: Shared
+      - path: HapticControl/SetHapticsIntent.swift
       - path: Resources/AppIcon.icon
       - path: Resources/dev.gustaf.Haptic.agent.plist
         buildPhase:
@@ -37,6 +39,8 @@ targets:
         basedOnDependencyAnalysis: false
     dependencies:
       - package: HapticCore
+      - target: HapticControl
+        embed: true
       - target: HapticCLI
         copy:
           destination: wrapper
@@ -67,9 +71,39 @@ targets:
       path: Resources/Haptic.entitlements
       properties:
         com.apple.security.personal-information.calendars: true
+        com.apple.security.application-groups:
+          - 82K3YC8HVF.dev.gustaf.Haptic
     scheme:
       testTargets:
         - HapticTests
+
+  HapticControl:
+    type: app-extension
+    platform: macOS
+    sources:
+      - path: HapticControl
+      - path: Shared
+    entitlements:
+      path: HapticControl/HapticControl.entitlements
+      properties:
+        com.apple.security.app-sandbox: true
+        com.apple.security.application-groups:
+          - 82K3YC8HVF.dev.gustaf.Haptic
+    settings:
+      base:
+        PRODUCT_NAME: HapticControl
+        PRODUCT_BUNDLE_IDENTIFIER: dev.gustaf.Haptic.HapticControl
+        ENABLE_HARDENED_RUNTIME: YES
+        SKIP_INSTALL: YES
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) HAPTIC_CONTROL_EXTENSION"
+    info:
+      path: HapticControl/Info.plist
+      properties:
+        CFBundleDisplayName: Haptic
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
   HapticCLI:
     type: tool

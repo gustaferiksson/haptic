@@ -7,7 +7,7 @@ Guiding rule: **keep it simple, like Apple would have.** It works with zero conf
 - Runs as a launchd agent the app registers itself (§1, Background agent): launchd starts it at login and after a crash, the CLI starts it again after a Quit, and the same process shows the menu bar item.
 - macOS 26+ only, SwiftUI, Liquid Glass through system components only, no third-party packages. Not sandboxed (MultitouchSupport, IOKit, Logi Plugin Service paths, ~/.claude writes). Hardened runtime.
 - Team 82K3YC8HVF, bundle `dev.gustaf.Haptic`, CLI `dev.gustaf.Haptic.cli`. XcodeGen, `build.sh`, `notarize.sh`, rinse's `AppUpdater`, GitHub Releases + cask (rinse's pipeline, §11).
-- No App Group: nothing crosses a sandbox (the CLI talks over a socket, App Intents run in the app), so ad hoc local builds work fully, unlike rinse.
+- One App Group, only so the sandboxed Control Center extension can read whether haptics are on. The CLI talks over a socket and App Intents run in the app.
 - .NET exists only as the bridge plugin, built only inside Apple `container` from `mcr.microsoft.com/dotnet/sdk:10.0`. Nothing .NET is installed on the Mac.
 - Sizes, padding and radii are multiples of 4 pt.
 
@@ -223,7 +223,7 @@ Haptics row: the menu bar symbol in an accent-coloured circle (grey while paused
 
 No trigger toggles: they appear in the menu only while there are 3 or fewer (§10), and every Mac has at least 4 (Switching Spaces, Connecting a display, Calendar events starting, Ejecting a disk), so the rule resolves to none and the layer 3 Switching Spaces row was removed.
 
-**Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Off". It persists until resumed, and resuming plays one `tap` on the current device as confirmation (pausing plays nothing). It exists only in this menu (decided): no `haptic pause|resume`, URL, intent or Focus filter in v1.
+**Pausing** (clicking the Haptics row) is the in-the-moment silence (meetings). The row stays open like Control Center's and its subtitle reads "Off". It persists until resumed, and resuming plays one `tap` on the current device as confirmation (pausing plays nothing). It exists in this menu and as the Control Center toggle "Haptics" (`HapticControl`): no `haptic pause|resume`, URL, intent or Focus filter in v1.
 
 ### Settings (toolbar tabs, 480 pt wide, the window titled by the selected tab)
 
@@ -243,9 +243,9 @@ Test plays `click` on that device even when paused or not the current target.
 
 **Claude Code** (in the Triggers tab): one row titled Claude Code whose subtitle and button follow the state: Not set up ("Feel it when Claude Code needs you or finishes.", Set Up…), Set up ("Plays when Claude Code needs you or finishes.", Remove…), Needs update (Haptic's handlers differ from what this build would write: a new version, the app moved, the command-line tool installed or removed). Needs update never waits for the user: at launch, whenever the command-line tool's state changes and when the row appears, Haptic rewrites its own handlers (`refreshInstalledHooks`) with the same backup and safe merge as Set Up, and never installs hooks that weren't there. Only a failed refresh shows, with the reason and Retry; a file that changed mid-write is left alone and logged. Invalid JSON or a `hooks` value of the wrong shape shows the problem with Show in Finder. The button opens the diff sheet (§8). Hidden entirely when `~/.claude` doesn't exist.
 
-**General**: a "Haptic needs to run in the background." row with Open System Settings… (`SMAppService.openSystemSettingsLoginItems()`), shown only while the agent is `.requiresApproval`, a "Command-line tool" row, and a Version row (it becomes rinse's Updates section with the updater). The row shows Installed with the path when `/opt/homebrew/bin/haptic` or `/usr/local/bin/haptic` resolves to this bundle's `Contents/Helpers/haptic`; otherwise Install… links `/usr/local/bin/haptic` to it (§7). Something else already at `/usr/local/bin/haptic` gets a Replace confirmation first; an error shows in the row's subtitle, a cancelled password prompt changes nothing. A link to a `…/Haptic.app/Contents/Helpers/haptic` that isn't this bundle (the app moved or was deleted) is repointed on its own when `/usr/local/bin` is writable; when it needs a password the row shows Update… instead.
+**General**: a "Show menu bar icon" switch (on by default), a hint on adding the Control Center control, a "Haptic needs to run in the background." row with Open System Settings… (`SMAppService.openSystemSettingsLoginItems()`), shown only while the agent is `.requiresApproval`, a "Command-line tool" row, and a Version row (it becomes rinse's Updates section with the updater). The row shows Installed with the path when `/opt/homebrew/bin/haptic` or `/usr/local/bin/haptic` resolves to this bundle's `Contents/Helpers/haptic`; otherwise Install… links `/usr/local/bin/haptic` to it (§7). Something else already at `/usr/local/bin/haptic` gets a Replace confirmation first; an error shows in the row's subtitle, a cancelled password prompt changes nothing. A link to a `…/Haptic.app/Contents/Helpers/haptic` that isn't this bundle (the app moved or was deleted) is repointed on its own when `/usr/local/bin` is writable; when it needs a password the row shows Update… instead.
 
-Cut on purpose: default device, per-trigger waveform, intensity, rate limit, socket paths, a "show menu bar icon" switch (the icon is the only always-visible state), an About tab.
+Cut on purpose: default device, per-trigger waveform, intensity, rate limit, socket paths, an About tab.
 
 There is no Open at login setting. The agent (§1) replaces it: launchd starts Haptic at login and after a crash, and after a Quit the next CLI call or app launch starts it again. Haptic's only background entry is under Login Items & Extensions › Allow in the Background.
 

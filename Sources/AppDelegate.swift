@@ -4,7 +4,7 @@ import EventKit
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let bridge = Bridge(mouse: mouse)
-    let haptics = Haptics()
+    let haptics = Haptics.shared
     let updater = AppUpdater()
     private lazy var statusMenu = StatusMenu(haptics: haptics, bridge: bridge, updater: updater)
     private var triggers: [AnyObject] = []

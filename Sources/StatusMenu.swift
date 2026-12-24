@@ -19,7 +19,6 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let bridge: Bridge
     private let updater: AppUpdater
     private var statusItem: NSStatusItem?
-    private var observation: Task<Void, Never>?
 
     init(haptics: Haptics, bridge: Bridge, updater: AppUpdater) {
         self.haptics = haptics
@@ -36,9 +35,14 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.menu = menu
         statusItem = item
         updateImage()
-        observation = Task { [haptics] in
+        Task { [haptics] in
             for await _ in Observations({ haptics.paused }) {
                 updateImage()
+            }
+        }
+        Task { [haptics] in
+            for await showsIcon in Observations({ haptics.showsMenuBarIcon }) {
+                item.isVisible = showsIcon
             }
         }
     }
@@ -108,7 +112,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func togglePaused() {
-        haptics.togglePaused()
+        haptics.setPaused(!haptics.paused)
     }
 
     @objc private func openProblem() {
