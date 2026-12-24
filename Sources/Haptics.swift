@@ -1,10 +1,16 @@
 import AppKit
 import HapticCore
 import ServiceManagement
+import WidgetKit
 
 @Observable @MainActor
 final class Haptics {
+    static let shared = Haptics()
+
     var paused = UserDefaults.standard.bool(forKey: "paused")
+    var showsMenuBarIcon = UserDefaults.standard.object(forKey: "showMenuBarIcon") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsMenuBarIcon, forKey: "showMenuBarIcon") }
+    }
     var status: Status?
     var mouseConnected = false
     var needsApproval = false
@@ -17,6 +23,7 @@ final class Haptics {
     }
 
     func start() async {
+        updateControl()
         await refresh()
         for await _ in monitor.changes {
             await refresh()
@@ -41,9 +48,17 @@ final class Haptics {
         keepClaudeHooksCurrent()
     }
 
-    func togglePaused() {
-        paused.toggle()
+    func setPaused(_ paused: Bool) {
+        guard paused != self.paused else { return }
+
+        self.paused = paused
         UserDefaults.standard.set(paused, forKey: "paused")
-        Task { [paused] in await player.setPaused(paused) }
+        updateControl()
+        Task { await player.setPaused(paused) }
+    }
+
+    private func updateControl() {
+        UserDefaults(suiteName: HapticDefaults.suiteName)?.set(!paused, forKey: HapticDefaults.isOnKey)
+        ControlCenter.shared.reloadControls(ofKind: HapticDefaults.controlKind)
     }
 }

@@ -3,7 +3,7 @@ import ServiceManagement
 import SwiftUI
 
 struct GeneralSettings: View {
-    let haptics: Haptics
+    @Bindable var haptics: Haptics
     @Environment(AppUpdater.self) private var updater
 
     var body: some View {
@@ -18,6 +18,27 @@ struct GeneralSettings: View {
                     }
                 }
                 CommandLineToolRow(haptics: haptics)
+            }
+
+            Section {
+                Toggle("Show menu bar icon", isOn: $haptics.showsMenuBarIcon)
+            } header: {
+                Text("Menu Bar")
+            } footer: {
+                Text("When hidden, open Haptic again to show Settings.")
+            }
+
+            Section {
+                LabeledContent {
+                    Image(systemName: "switch.2")
+                        .font(.title2)
+                        .foregroundStyle(.secondary)
+                } label: {
+                    Text("Add a Haptics control")
+                    Text("Open Control Center, choose Edit Controls, then add Haptics to turn them on or off from Control Center or the menu bar.")
+                }
+            } header: {
+                Text("Control Center")
             }
 
             Section("Updates") {
